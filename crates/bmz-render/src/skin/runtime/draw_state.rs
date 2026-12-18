@@ -290,6 +290,11 @@ pub struct SkinDrawState {
     pub best_clear_index: Option<i64>,
     /// ターゲットスコアのexスコア (NUMBER_TARGET_SCORE=121, BARGRAPH_TARGETSCORERATE=115 に使用)。
     pub target_ex_score: Option<u32>,
+    /// Battle Link の対戦相手の、自分の現在ノーツ位置でのEX。Someなら最終ターゲットの線形投影の代わりに使う。
+    pub projected_target_ex_score: Option<u32>,
+    /// The arena standing (docs/battle-arena.md). `arenaGraph` and refs 20400..=20405 read it;
+    /// `None` outside an arena.
+    pub arena: Option<crate::snapshot::ArenaRenderSnapshot>,
     /// 判定タイミングオフセット設定値 ms (NUMBER_JUDGETIMING=12 に使用、beatoraja の judgetiming 設定)。
     pub judge_timing_offset_ms: i32,
     /// beatoraja IndexType.notesdisplaytimingautoadjust (number/event id 75).
@@ -696,6 +701,8 @@ impl Default for SkinDrawState {
             projected_best_ex_score: None,
             best_clear_index: None,
             target_ex_score: None,
+            projected_target_ex_score: None,
+            arena: None,
             judge_timing_offset_ms: 0,
             judge_timing_auto_adjust: false,
             select_folder_song_count: None,

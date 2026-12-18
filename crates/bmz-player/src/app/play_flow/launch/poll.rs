@@ -443,6 +443,12 @@ impl WinitApp {
         };
         options.assist.auto_scratch |= cli_auto_scratch;
         crate::screens::play_start::apply_freq_option(&mut options, freq_semitones);
+        // CLIの --seed が優先。arm 中は両者で同じ配置になるようseedを固定する。
+        crate::battle_link::apply_armed_seed_unless_cli(
+            &mut options,
+            self.integrations.battle_link.armed(),
+            seed,
+        );
         options
     }
 

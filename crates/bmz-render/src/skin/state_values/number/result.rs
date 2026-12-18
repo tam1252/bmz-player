@@ -281,6 +281,16 @@ pub(in crate::skin) fn projected_score_at_progress(final_score: u32, state: &Ski
     ((final_score as u64 * past_notes as u64) / state.total_notes as u64) as u32
 }
 
+/// ターゲットの現在値。Battle Link の対戦相手がいればその現在位置の値、なければ最終ターゲットの線形投影。
+pub(in crate::skin) fn projected_target_score_at_progress(
+    final_target: u32,
+    state: &SkinDrawState,
+) -> u32 {
+    state
+        .projected_target_ex_score
+        .unwrap_or_else(|| projected_score_at_progress(final_target, state))
+}
+
 pub(in crate::skin) fn result_or_select_length_ms(state: &SkinDrawState) -> i64 {
     if let Some(length) = state.chart_length_ms {
         length.max(0)

@@ -127,6 +127,7 @@ fn extra_notes_g_battle_keeps_opponent_display_and_judgement_unmodified() {
             s_random_scheme: SRandomScheme::default(),
             s_random_scheme_2p: None,
             h_random_threshold_ms: None,
+            side_mirror: false,
         }),
         ..Default::default()
     };

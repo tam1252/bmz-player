@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>BMZ対戦</title>
+<link rel="stylesheet" href="/assets/app.css">
+<script type="module" src="/assets/app.js"></script>
+</head>
+<body data-page="app" data-screen="lost">
+<div class="wrap">
+  <header class="top">
+    <h1>BMZ対戦</h1>
+    <p class="demo-tag" id="demo-tag" hidden></p>
+  </header>
+
+  <main id="main">
+
+    <section id="screen-lost" class="screen" hidden>
+      <p class="lost" role="alert">ツールとの接続が切れました。再接続しています。</p>
+    </section>
+
+    <!-- 1. 入口 -->
+    <section id="screen-entry" class="screen" hidden>
+      <div class="form">
+        <div class="field">
+          <label for="in-name">名前</label>
+          <div class="field-body">
+            <input id="in-name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+        <div class="field">
+          <label for="in-side">プレイする側</label>
+          <div class="field-body">
+            <select id="in-side" aria-describedby="side-hint">
+              <option value="1p">1P側（皿が左）</option>
+              <option value="2p">2P側（皿が右）</option>
+            </select>
+            <p id="side-hint" class="sub">2P側を選ぶと、RANDOMなどの配置を左右反転して、相手と皿から見て同じ配置にします。</p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="in-capacity">人数</label>
+          <div class="field-body">
+            <select id="in-capacity" aria-describedby="capacity-hint">
+              <option value="2">2人（1対1）</option>
+            </select>
+            <p id="capacity-hint" class="sub">3人以上にすると、アリーナの部屋になります。あとから人数は変えられません。</p>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-spacer"></span>
+          <div class="field-body">
+            <button id="btn-create" class="btn primary" type="button">部屋を作る</button>
+            <p id="prewarm-line" class="prewarm" hidden></p>
+          </div>
+        </div>
+        <div class="field">
+          <label for="in-code">招待コード</label>
+          <div class="field-body row">
+            <input id="in-code" class="invite-in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="部屋コード（6文字）か、届いた招待コード">
+            <button id="btn-join" class="btn" type="button">部屋に入る</button>
+          </div>
+        </div>
+        <p id="fallback-line" class="sub" hidden>公開サーバーにつながらないため、別の方法で接続を用意しています。</p>
+        <p id="entry-status" class="entry-status" role="status"></p>
+        <div id="entry-progress" hidden></div>
+        <p id="entry-msg" class="msg warn" role="alert"></p>
+
+        <section id="consent" class="consent" aria-labelledby="consent-q" hidden>
+          <p id="consent-q" class="consent-q">不具合を直すために、対戦の記録を開発者へ送ってもよいですか。</p>
+          <p class="consent-line"><strong>送るもの</strong> ツールとプレイヤーの版、譜面の名前、スコアと判定の数、通信の状態、エラーの記録</p>
+          <p class="consent-line"><strong>送らないもの</strong> あなたと相手の名前、招待コード、ファイルの場所</p>
+          <div class="consent-actions">
+            <button id="consent-yes" class="btn primary" type="button">送る</button>
+            <button id="consent-no" class="btn" type="button">送らない</button>
+            <button id="consent-more" class="linkish" type="button" aria-expanded="false" aria-controls="consent-detail">送る内容を詳しく見る</button>
+          </div>
+          <div id="consent-detail" class="consent-detail" hidden>
+            <ul>
+              <li>対戦番号（相手の記録と突き合わせるための乱数）と、記録を作った時刻</li>
+              <li>ツールの版（ビルド番号、バージョン、OS、CPUの種類）</li>
+              <li>プレイヤーの種類と版、相手のツールとプレイヤーの種類と版</li>
+              <li>接続の状態: 部屋を作った側か入った側か、使った中継の種類、接続にかかった時間、相手との往復時間、中継のエラー、プレイヤーとの接続が切れた回数</li>
+              <li>部屋の設定（配置、選曲、ラウンド数）と、2人の側と配置オプション</li>
+              <li>ラウンドごとに、譜面の名前と譜面の識別値、ノーツ数、各段階の時刻、2人のスコアと判定の数、勝敗、おかしな点の印</li>
+              <li>ツールの警告とエラーの記録（名前とファイルの場所は置き換えます）</li>
+            </ul>
+          </div>
+        </section>
+
+        <details id="adv" class="adv">
+          <summary>詳しい設定</summary>
+          <div class="adv-body">
+            <div class="field" id="pubrelay-field">
+              <span class="field-spacer"></span>
+              <div class="field-body">
+                <label class="check"><input id="in-pubrelay" type="checkbox" aria-describedby="pubrelay-note"><span>公開サーバーを使う</span></label>
+                <p id="pubrelay-note" class="sub">オフにすると、部屋を作るたびに、このPCの中で中継を起動します。</p>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-spacer"></span>
+              <div class="field-body">
+                <label class="check"><input id="in-autoflow" type="checkbox" aria-describedby="autoflow-note"><span>自動で進める</span></label>
+                <p id="autoflow-note" class="sub">結果のあと、選曲画面に戻ると自動で次の曲へ進みます。曲の承諾（準備OK）は、毎回手で押します。</p>
+              </div>
+            </div>
+            <div class="field" id="reports-field">
+              <span class="field-spacer"></span>
+              <div class="field-body">
+                <label class="check"><input id="in-reports" type="checkbox"><span>対戦の記録を開発者へ送る</span></label>
+              </div>
+            </div>
+            <div class="field">
+              <label for="in-relay">中継サーバーのURL</label>
+              <div class="field-body">
+                <input id="in-relay" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="wss://example.net/room" aria-describedby="relay-hint">
+                <p id="relay-hint" class="sub">空のときは、このツールの中で中継を起動します。</p>
+              </div>
+            </div>
+            <div class="field">
+              <label for="in-public">公開アドレス</label>
+              <div class="field-body">
+                <input id="in-public" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="ws://203.0.113.10:39080/room" aria-describedby="public-hint">
+                <p id="public-hint" class="sub">ポートを開放している場合に指定します。</p>
+              </div>
+            </div>
+            <div class="field">
+              <span class="field-spacer"></span>
+              <div class="field-body">
+                <label class="check"><input id="in-tunnel" type="checkbox" aria-describedby="tunnel-note tunnel-miss"><span>トンネルを使う</span></label>
+                <p id="tunnel-note" class="sub">トンネルを使うと、対戦の内容はCloudflareのサーバーを経由します。</p>
+                <p id="tunnel-miss" class="sub warnline" hidden>cloudflared が見つからないため、トンネルは使われません。</p>
+                <p id="rl-hint" class="sub" hidden>待たずに対戦したい場合は、公開アドレスか中継サーバーのURLを設定してください。</p>
+              </div>
+            </div>
+            <div class="field" id="prewarm-field">
+              <span class="field-spacer"></span>
+              <div class="field-body">
+                <label class="check"><input id="in-prewarm" type="checkbox" aria-describedby="prewarm-note"><span>起動したときに接続を用意しておく</span></label>
+                <p id="prewarm-note" class="sub">オンにすると、ツールを開いている間、Cloudflareへの接続を1本保ちます。</p>
+              </div>
+            </div>
+          </div>
+        </details>
+        <div class="entry-foot">
+          <p id="update-line" class="sub" hidden></p>
+          <p id="notice-line" class="sub" hidden></p>
+        </div>
+        <div id="report-entry" class="report-slot"></div>
+      </div>
+    </section>
+
+    <!-- 2. 部屋 -->
+    <section id="screen-room" class="screen" hidden>
+      <div id="board-room"></div>
+      <div class="room-body">
+        <h2 id="round-title" class="round-title" tabindex="-1"></h2>
+        <p id="picker-text" class="sub"></p>
+        <div id="wait-block" class="wait-block" hidden>
+          <p id="wait-fallback" class="sub" hidden>公開サーバーにつながらないため、別の方法で接続を用意しています。</p>
+          <p id="wait-text" class="wait"></p>
+          <div id="wait-progress" hidden></div>
+          <div id="invite-box" class="invite" hidden>
+            <p id="invite-str" class="invite-str"></p>
+            <button id="btn-copy" class="btn" type="button">コピー</button>
+          </div>
+          <p id="copy-note" class="sub" hidden></p>
+          <p id="lan-note" class="msg warn" hidden></p>
+        </div>
+
+        <div id="chart-block" hidden>
+          <p id="chart-note" class="sub"></p>
+          <div id="chart-body" class="chart"></div>
+          <p id="chart-msg" class="msg" role="status"></p>
+          <ul id="ready-list" class="ready-list" hidden>
+            <li id="ready-me"></li>
+            <li id="ready-peer"></li>
+          </ul>
+        </div>
+        <p id="start-msg" class="msg warn" role="alert" hidden></p>
+        <p id="player-line" class="sub" hidden></p>
+        <p id="arrange-differs" class="sub warnline" hidden>2人の配置オプションが違うため、配置は揃いません。</p>
+        <p id="side-unsupported" class="msg warn" role="alert" hidden>このBMZは古い版のため、2P側の配置の反転に対応していません。</p>
+
+        <div class="actions" id="room-actions">
+          <button id="btn-propose" class="btn primary" type="button">この曲で対戦する</button>
+          <button id="btn-ready" class="btn primary" type="button">準備OK</button>
+          <button id="btn-cancel" class="btn" type="button">提案を取り下げる</button>
+        </div>
+        <p id="auto-note" class="sub" hidden></p>
+        <p id="ready-blocked" class="msg warn" role="alert" hidden></p>
+
+        <div class="settings" id="settings">
+          <div class="set">
+            <label for="set-arrange">配置</label>
+            <select id="set-arrange">
+              <option value="">各自の設定</option>
+              <option value="off">正規</option>
+              <option value="mirror">MIRROR</option>
+              <option value="random">RANDOM</option>
+              <option value="s-random">S-RANDOM</option>
+            </select>
+          </div>
+          <div class="set">
+            <label for="set-pick">選曲</label>
+            <select id="set-pick">
+              <option value="alternate">交互</option>
+              <option value="host">ホストだけ</option>
+            </select>
+          </div>
+          <div class="set">
+            <label for="set-rounds">ラウンド数</label>
+            <select id="set-rounds">
+              <option value="1">1</option>
+              <option value="3">3</option>
+              <option value="5">5</option>
+              <option value="7">7</option>
+              <option value="0">無制限</option>
+            </select>
+          </div>
+          <div class="set">
+            <label for="set-side">プレイする側</label>
+            <select id="set-side">
+              <option value="1p">1P側（皿が左）</option>
+              <option value="2p">2P側（皿が右）</option>
+            </select>
+          </div>
+          <div class="set">
+            <label class="check"><input id="set-autoflow" type="checkbox" aria-describedby="set-autoflow-note"><span>自動で進める</span></label>
+          </div>
+        </div>
+        <p id="set-autoflow-note" class="sub">結果のあと、選曲画面に戻ると自動で次の曲へ進みます。曲の承諾（準備OK）は、毎回手で押します。</p>
+        <p id="arrange-note" class="sub" hidden></p>
+        <p id="settings-note" class="sub" hidden>配置・選曲・ラウンド数を変えられるのは、部屋を作った人だけです。</p>
+
+        <ol id="history" class="history" hidden></ol>
+
+        <div class="leave-row">
+          <button id="btn-leave" class="btn" type="button">部屋を出る</button>
+          <p id="code-text" class="sub"></p>
+        </div>
+        <div id="invite-mini" class="invite mini" hidden>
+          <p id="invite-mini-label" class="sub">招待コード</p>
+          <p id="invite-mini-str" class="invite-str"></p>
+          <button id="btn-copy2" class="btn small" type="button">コピー</button>
+        </div>
+        <div id="report-room" class="report-slot"></div>
+      </div>
+    </section>
+
+    <!-- 3. 対戦中 -->
+    <section id="screen-play" class="screen" hidden>
+      <h2 id="play-title" class="vh" tabindex="-1">対戦中</h2>
+      <div id="board-play"></div>
+      <div class="play-grid">
+        <div class="play-graph">
+          <div id="graph-play"></div>
+          <div class="play-info">
+            <p id="play-chart" class="play-chart"></p>
+            <p id="play-layout" class="sub"></p>
+            <div id="play-rules" hidden></div>
+            <div id="start-wait" class="start-wait" hidden>
+              <p id="sw-head" class="sw-head" role="status"></p>
+              <ul class="steps">
+                <li id="sw-me"></li>
+                <li id="sw-peer"></li>
+              </ul>
+            </div>
+            <p id="play-msg" class="msg" role="status"></p>
+          </div>
+        </div>
+        <div class="play-side">
+          <div class="pf">
+            <canvas id="pf-canvas" role="img" aria-label="相手のプレイ画面"></canvas>
+            <p id="offset-note" class="offset-note" hidden></p>
+            <p id="lag-note" class="offset-note lag-note" hidden></p>
+          </div>
+          <div class="speed">
+            <label for="speed">ノーツの速さ</label>
+            <input id="speed" type="range" min="0.5" max="3" step="0.1" value="1">
+            <output id="speed-val" for="speed">1.0</output>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. ラウンド結果 -->
+    <section id="screen-result" class="screen" hidden>
+      <div id="board-result"></div>
+      <div class="result-body">
+        <div id="match-box" class="match-box" hidden>
+          <h2 id="match-title" class="match-title"></h2>
+          <p id="match-verdict" class="verdict"></p>
+          <p id="match-sub" class="sub"></p>
+        </div>
+        <h2 id="result-title" class="round-title" tabindex="-1"></h2>
+        <p id="result-verdict" class="verdict"></p>
+        <p id="result-diff" class="sub"></p>
+        <div id="result-rules" hidden></div>
+        <div class="actions">
+          <button id="btn-next" class="btn primary" type="button">次の曲へ</button>
+          <button id="btn-leave2" class="btn" type="button">部屋を出る</button>
+        </div>
+        <table class="result-table" id="result-table">
+          <caption class="vh">ラウンドの結果</caption>
+          <thead>
+            <tr><td></td><th scope="col" class="me" id="rt-me"></th><th scope="col" class="peer" id="rt-peer"></th></tr>
+          </thead>
+          <tbody id="rt-body"></tbody>
+        </table>
+        <ol id="history-result" class="history" hidden></ol>
+      </div>
+    </section>
+
+    <!-- 5. アリーナ（3人以上）: 部屋 -->
+    <section id="screen-aroom" class="screen a-screen" hidden>
+      <div class="a-head">
+        <h2 id="ar-code" class="a-code" tabindex="-1"></h2>
+        <p id="ar-meta" class="sub"></p>
+        <button id="ar-copy" class="btn small" type="button">コピー</button>
+      </div>
+      <div id="ar-invite" class="invite mini" hidden>
+        <p class="sub">招待コード</p>
+        <p id="ar-invite-str" class="invite-str"></p>
+      </div>
+      <ul id="ar-members" class="a-members" aria-label="参加者"></ul>
+      <p id="ar-wait" class="sub" hidden></p>
+
+      <div id="ar-round-block" class="a-round">
+        <p id="ar-round" class="sub"></p>
+        <p id="ar-note" class="sub"></p>
+        <div id="ar-chart"></div>
+        <p id="ar-msg" class="msg" role="status"></p>
+        <p id="ar-start-msg" class="msg warn" role="alert" hidden></p>
+      </div>
+
+      <div class="actions a-actions">
+        <button id="ar-propose" class="btn primary" type="button">この曲で対戦する</button>
+        <button id="ar-cancel" class="btn" type="button">提案を取り下げる</button>
+        <button id="ar-ready" class="btn primary" type="button">準備OK</button>
+        <button id="ar-startnow" class="btn" type="button">いまの人数で始める</button>
+        <p id="ar-auto" class="sub" hidden>全員が準備OKになると、自動で始まります。</p>
+        <p id="ar-blocked" class="msg warn" role="alert" hidden></p>
+      </div>
+
+      <div class="settings a-settings">
+        <div class="set">
+          <label for="ar-arrange">配置</label>
+          <select id="ar-arrange">
+            <option value="">各自の設定</option>
+            <option value="off">正規</option>
+            <option value="mirror">MIRROR</option>
+            <option value="random">RANDOM</option>
+            <option value="s-random">S-RANDOM</option>
+          </select>
+        </div>
+        <div class="set">
+          <label for="ar-pick">選曲</label>
+          <select id="ar-pick">
+            <option value="rotate">順番に回す</option>
+            <option value="host">いつもホスト</option>
+          </select>
+        </div>
+        <div class="set">
+          <label for="ar-rounds">ラウンド数</label>
+          <select id="ar-rounds">
+            <option value="1">1</option>
+            <option value="3">3</option>
+            <option value="5">5</option>
+            <option value="7">7</option>
+            <option value="0">無制限</option>
+          </select>
+        </div>
+        <div class="set">
+          <label class="check"><input id="ar-autoflow" type="checkbox"><span>自動で進める</span></label>
+        </div>
+      </div>
+      <p id="ar-settings-note" class="sub" hidden>配置・選曲・ラウンド数を変えられるのは、ホストだけです。</p>
+      <p id="ar-arrange-note" class="sub" hidden></p>
+
+      <table id="ar-history" class="a-table a-history" hidden>
+        <caption class="vh">これまでのラウンド</caption>
+        <thead>
+          <tr><th scope="col"><span class="vh">番号</span></th><th scope="col">曲</th><th scope="col">1位</th><th scope="col" class="num">あなた</th></tr>
+        </thead>
+        <tbody id="ar-history-body"></tbody>
+      </table>
+
+      <div class="leave-row">
+        <button id="ar-leave" class="btn" type="button">部屋を出る</button>
+      </div>
+      <div id="report-aroom" class="report-slot"></div>
+    </section>
+
+    <!-- 6. アリーナ: 対戦中 -->
+    <section id="screen-aplay" class="screen a-screen" hidden>
+      <h2 id="ap-title" class="a-title" tabindex="-1"></h2>
+      <p id="ap-sub" class="sub"></p>
+      <div class="a-play">
+        <div class="a-main">
+          <div class="a-diff">
+            <span id="ap-diff" class="a-diff-v"></span>
+            <span id="ap-cap" class="sub"></span>
+          </div>
+          <div id="ap-graph" class="a-graph" aria-hidden="true">
+            <div class="a-zone" id="ap-zone">
+              <div class="a-grid" style="bottom:100%"><span>MAX</span></div>
+              <div class="a-grid" style="bottom:88.889%"><span>AAA</span></div>
+              <div class="a-grid" style="bottom:77.778%"><span>AA</span></div>
+              <div class="a-grid" style="bottom:66.667%"><span>A</span></div>
+              <div class="a-cols" id="ap-cols"></div>
+            </div>
+            <div class="a-names" id="ap-names"></div>
+          </div>
+          <div id="ap-wait" class="start-wait" hidden>
+            <p id="ap-wait-head" class="sw-head" role="status"></p>
+            <ul id="ap-wait-list" class="steps"></ul>
+          </div>
+          <p id="ap-msg" class="msg" role="status"></p>
+        </div>
+        <div class="a-side">
+          <table id="ap-table" class="a-table">
+            <caption class="vh">順位</caption>
+            <thead>
+              <tr><th scope="col">順位</th><th scope="col">名前</th><th scope="col">配置</th><th scope="col" class="num">EX</th><th scope="col" class="num">レート</th></tr>
+            </thead>
+            <tbody id="ap-table-body"></tbody>
+          </table>
+          <p id="ap-spect" class="sub"></p>
+          <p id="ap-lag" class="sub" hidden></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. アリーナ: ラウンド結果 -->
+    <section id="screen-aresult" class="screen a-screen" hidden>
+      <h2 id="aq-title" class="a-title" tabindex="-1"></h2>
+      <p id="aq-sub" class="sub"></p>
+      <div class="a-big">
+        <p id="aq-rank" class="a-bigrank"></p>
+        <p id="aq-cap" class="sub"></p>
+      </div>
+      <p id="aq-champ" class="a-champ" hidden></p>
+      <table id="aq-table" class="a-table a-result">
+        <caption class="vh">ラウンドの結果</caption>
+        <thead>
+          <tr><th scope="col">順位</th><th scope="col">名前</th><th scope="col">配置</th><th scope="col" class="num">EX</th><th scope="col" class="num">レート</th><th scope="col">クリア</th><th scope="col" class="num">1位の回数</th></tr>
+        </thead>
+        <tbody id="aq-table-body"></tbody>
+      </table>
+      <div class="actions a-actions">
+        <button id="aq-next" class="btn primary" type="button">次の曲へ</button>
+        <button id="aq-leave" class="btn" type="button">部屋を出る</button>
+        <p id="aq-auto" class="sub" hidden>BMZ を選曲画面に戻すと、自動で次へ進みます。</p>
+      </div>
+    </section>
+
+  </main>
+
+  <p id="copy-status" class="vh" role="status"></p>
+
+  <footer class="status">
+    <p id="st-link"></p>
+    <p id="st-relay" role="status"></p>
+    <p id="st-ver" class="ver"></p>
+  </footer>
+</div>
+</body>
+</html>

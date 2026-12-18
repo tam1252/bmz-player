@@ -23,6 +23,7 @@ pub(super) fn opponent_render_snapshot(
     opponent: &bmz_gameplay::session::OpponentDisplayState<'_>,
 ) -> OpponentRenderSnapshot {
     let gauge = opponent.gauge.current();
+    let clear_lamp = opponent.clear_lamp();
     OpponentRenderSnapshot {
         combo: opponent.score.combo,
         max_combo: opponent.score.max_combo,
@@ -34,6 +35,17 @@ pub(super) fn opponent_render_snapshot(
         gauge_type: gauge.definition.gauge_type as i32,
         gauge_max: gauge.definition.max,
         gauge_border: gauge.definition.border,
+        fast_slow_counts: display_fast_slow_counts_for_score(opponent.score),
+        timing_average_ms: opponent.timing.map(|timing| timing.average_ms),
+        timing_stddev_ms: opponent.timing.map(|timing| timing.stddev_ms),
+        // The player's record CB rule: unprocessed notes count when the lamp is FAILED.
+        combo_break: if clear_lamp == bmz_core::clear::ClearType::Failed as u8 {
+            opponent.score.cb_with_unprocessed_notes(opponent.total_notes)
+        } else {
+            opponent.score.cb()
+        },
+        clear_lamp,
+        all_notes_processed: opponent.all_notes_processed(),
         ..Default::default()
     }
 }
@@ -53,7 +65,13 @@ pub(super) fn ghost_ex_value(judge: u8) -> u32 {
 pub(super) fn display_fast_slow_counts(
     session: &GameSession,
 ) -> bmz_render::snapshot::FastSlowJudgeCounts {
-    let judges = &session.score.judges;
+    display_fast_slow_counts_for_score(&session.score)
+}
+
+pub(super) fn display_fast_slow_counts_for_score(
+    score: &bmz_gameplay::score::ScoreState,
+) -> bmz_render::snapshot::FastSlowJudgeCounts {
+    let judges = &score.judges;
     bmz_render::snapshot::FastSlowJudgeCounts {
         fast_pgreat: judges.fast_pgreat,
         slow_pgreat: judges.slow_pgreat,

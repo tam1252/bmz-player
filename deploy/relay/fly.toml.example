@@ -1,0 +1,35 @@
+# Fly.io（東京）用の設定の例。app 名は自分のものに変える。
+# 合言葉:  fly secrets set BMZ_BATTLE_ADMIN_TOKEN=<32文字以上>
+# 保存領域:  fly volumes create bmz_data --region nrt --size 1
+app = "your-bms-battle-relay"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[experimental]
+  # Fly-Client-IP から接続元を読む（運用の記録と上限の数え方に使う）。
+  # Dockerfile の起動コマンド（relay --public ...）に、この引数が足される。
+  cmd = ["--client-ip-header", "Fly-Client-IP", "--info-file", "/data/info.json"]
+
+[mounts]
+  source = "bmz_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

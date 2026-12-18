@@ -290,6 +290,8 @@ pub struct ResultSnapshot {
     pub course_levels: [Option<u16>; 10],
     /// AUTO BATTLE / G-BATTLE opponent's final score, LR2's 2P on the Result.
     pub battle_opponent: Option<crate::snapshot::OpponentRenderSnapshot>,
+    /// The arena (3 or more players) standing of this Result; `None` outside an arena.
+    pub arena: Option<crate::snapshot::ArenaRenderSnapshot>,
     pub course_result: CourseResultSkinSnapshot,
     /// Result 画面の graph 系 skin object に渡すプレイ中の推移データ。
     pub graph: Arc<crate::snapshot::ResultGraphSnapshot>,

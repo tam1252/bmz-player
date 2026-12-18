@@ -276,10 +276,22 @@ pub struct FinishSessionSnapshot {
     /// プレイヤーの操作で曲の途中に止めたか。IR の `complete_song` 判定に使う。
     manually_stopped: bool,
     assist: AssistRuntime,
-    battle_opponent: Option<bmz_render::snapshot::OpponentRenderSnapshot>,
+    /// Boxed: `WinitApp` must stay below the stack-size bound.
+    battle_opponent: Option<Box<bmz_render::snapshot::OpponentRenderSnapshot>>,
 }
 
 impl FinishSessionSnapshot {
+    pub(crate) fn battle_opponent(&self) -> Option<&bmz_render::snapshot::OpponentRenderSnapshot> {
+        self.battle_opponent.as_deref()
+    }
+
+    pub(crate) fn set_battle_opponent(
+        &mut self,
+        opponent: Option<bmz_render::snapshot::OpponentRenderSnapshot>,
+    ) {
+        self.battle_opponent = opponent.map(Box::new);
+    }
+
     pub(crate) fn helper_result(&self) -> &PlayResult {
         &self.result
     }
@@ -459,7 +471,8 @@ impl FinishSessionSnapshot {
             failed_gauge: (session.state == PlayState::Failed).then(|| session.gauge.clone()),
             manually_stopped: session.manually_stopped,
             assist: session.assist,
-            battle_opponent: crate::screens::play_snapshot::final_opponent_render_snapshot(session),
+            battle_opponent: crate::screens::play_snapshot::final_opponent_render_snapshot(session)
+                .map(Box::new),
         }
     }
 }
@@ -623,6 +636,7 @@ fn finish_session_snapshot_result(
                     h_random_threshold_ms: applied_arrange.h_random_threshold_ms,
                     freq_semitones: applied_arrange.freq_semitones,
                     arrange_pattern,
+                    side_mirror: applied_arrange.mirrored_after_arrange(),
                     update_score: snapshot.assist.score_update_enabled(),
                     mode: finish_mode.store_mode(),
                 },

@@ -87,7 +87,7 @@ fn battle_snapshot(key_mode: KeyMode, time: i64, history: Vec<DisplayJudgement>)
         },
         time: TimeUs(time),
         play_elapsed_time: TimeUs(time),
-        opponent: Some(OpponentRenderSnapshot::default()),
+        opponent: Some(Box::new(OpponentRenderSnapshot::default())),
         recent_judgements: history,
         ..Default::default()
     }

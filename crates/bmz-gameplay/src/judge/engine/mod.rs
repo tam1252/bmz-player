@@ -84,6 +84,12 @@ impl JudgeEngine {
                 .iter()
                 .any(|lane| lane.active_long.as_ref().is_some_and(|p| p.start_note_id == id))
     }
+    /// Marks a note as judged without any local input, for an opponent whose
+    /// judgements come from outside (Battle Link).
+    pub fn mark_note_judged(&mut self, id: NoteId, judge: Judge) {
+        self.judged_notes.insert(id, judge);
+    }
+
     pub fn new(windows: JudgeWindow) -> Self {
         Self::new_with_rule_mode(windows, RuleMode::Beatoraja)
     }

@@ -1,3 +1,4 @@
+mod arena;
 mod hit_error;
 mod image;
 mod judge;
@@ -6,6 +7,7 @@ mod select;
 mod text;
 mod visualizer;
 
+pub(super) use arena::{arena_graph_items, arena_list_items};
 pub(super) use hit_error::hiterror_visualizer_items;
 pub(super) use image::skin_document_render_graph_image_methods;
 pub(super) use judge::skin_document_render_graph_judge_methods;

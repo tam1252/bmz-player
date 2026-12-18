@@ -64,7 +64,7 @@ pub(super) fn apply_session_mode_start_policy(options: &mut PlayStartOptions) {
     if options.session_mode == SessionMode::AutoplayBattle {
         options.autoplay = true;
     }
-    if let Some(target) = options.battle_target.as_ref() {
+    if let Some(target) = options.battle_target.as_ref().filter(|target| !target.is_remote()) {
         options.rival_name = Some(target.player_name.clone());
         options.resolved_target =
             Some(ResolvedTarget { name: target.player_name.clone(), ex_score: target.ex_score });

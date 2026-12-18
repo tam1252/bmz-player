@@ -479,6 +479,9 @@ impl ApplicationHandler<AppUserEvent> for WinitApp {
                 if !self.first_frame_startup_completed {
                     self.ensure_audio_output();
                 }
+                // The link messages come in before the play snapshot is made, so an opponent's judges
+                // that arrived are in this frame's picture (docs/battle.md 21.2).
+                self.intake_battle_link();
                 let consume_active_play_start = Instant::now();
                 self.consume_active_play();
                 let consume_active_play_us = instant_elapsed_us_u64(consume_active_play_start);

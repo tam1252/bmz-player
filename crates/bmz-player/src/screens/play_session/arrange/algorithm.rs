@@ -182,7 +182,11 @@ impl NoteArrangeGroup {
         let s_random_threshold = match s_random_scheme {
             // beatoraja S_RANDOM_NO_THRESHOLD / LR2: any later note may repeat.
             SRandomScheme::NoThresholdV1 => TimeUs(0),
-            SRandomScheme::Legacy40MsV1 | SRandomScheme::Lm120HzV1 => TimeUs(40_000),
+            // The battle S-RANDOM is laid out by `arrange_battle_srandom` before this runs; a
+            // play that could not use it was given another scheme (`without_battle`).
+            SRandomScheme::Legacy40MsV1 | SRandomScheme::Lm120HzV1 | SRandomScheme::BattleLr2V1 => {
+                TimeUs(40_000)
+            }
         };
         let threshold = match arrange {
             ArrangeOption::SRandom | ArrangeOption::SRandomEx => s_random_threshold,

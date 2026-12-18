@@ -125,6 +125,12 @@ pub struct SkinDocument {
     /// Qwilight play overlays driven by BMZ timing, judgment history and output PCM.
     #[serde(default, rename = "qwilightVisualizer")]
     pub qwilight_visualizer: Vec<SkinQwilightVisualizerDef>,
+    /// BMZ extension: arena score bars (docs/battle-arena.md 4.1).
+    #[serde(default, rename = "arenaGraph")]
+    pub arena_graph: Vec<SkinArenaGraphDef>,
+    /// BMZ extension: arena names listed vertically (docs/battle-arena.md 4.4).
+    #[serde(default, rename = "arenaList")]
+    pub arena_list: Vec<SkinArenaListDef>,
     #[serde(default)]
     pub timingvisualizer: Vec<SkinTimingVisualizerDef>,
     #[serde(default)]

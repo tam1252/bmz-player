@@ -1,4 +1,5 @@
 use super::*;
+use bmz_chart::lr2_random::Lr2Mt19937;
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -311,6 +312,18 @@ mod lr2_tests {
     }
 }
 
+/// N9: the OpenLR2-Battle reference cases (`tests/fixtures/openlr2-arm`).
+#[cfg(test)]
+mod openlr2_arm_tests;
+
+/// T10-T14: the battle S-RANDOM of a Battle Link `arm` (docs/battle.md 23.5).
+#[cfg(test)]
+mod battle_srandom_tests;
+
+/// P8: the OpenLR2-Battle reference cases of the battle S-RANDOM (`tests/fixtures/openlr2-srandom`).
+#[cfg(test)]
+mod openlr2_srandom_tests;
+
 /// 音源 preload の入力規模。source は宣言パス単位、region は `SoundId` 単位で数える。
 ///
 /// source candidate の拡張子フォールバックや decode cache の実装には依存しないため、
@@ -548,6 +561,7 @@ pub fn preload_play_session_for_chart_with_callbacks(
         }
         opponent_options.lr2_seed = opponent.lr2_seed;
         opponent_options.mirror_lr2_arrangement = false;
+        opponent_options.side_mirror = opponent.side_mirror;
         opponent_options.bms_random_choices = opponent.bms_random_choices.clone();
         opponent_options.bms_switch_choices = opponent.bms_switch_choices.clone();
         opponent_options.arrange_pattern = opponent.arrange_pattern.clone();
@@ -836,6 +850,9 @@ fn transform_chart_import(
 ) -> Result<TransformedPlayChart> {
     let mut import = import;
     let lr2_seed = options.lr2_seed.filter(|_| import.lr2_random_state.is_some());
+    // The battle S-RANDOM continues the LR2 sequence where the chart's `#RANDOM` left it, so it
+    // takes the sequence before the LR2 RANDOM path would.
+    let battle_rng = take_battle_srandom_rng(&mut import, options);
     let lr2_options = resolve_lr2_arrangement(&mut import, options);
     let options = lr2_options.as_ref().unwrap_or(options);
     if import.chart.metadata.conditional.is_some()
@@ -888,7 +905,7 @@ fn transform_chart_import(
             });
         }
     }
-    let mut result = transform_chart_for_play(import, options, true);
+    let mut result = transform_chart_for_play(import, options, true, battle_rng.as_ref());
     result.applied_arrange.lr2_seed = lr2_seed;
     // An explicit LR2-derived pattern that could not be converted overrides all side seeds.
     if lr2_seed.is_some() && options.arrange_pattern.is_some() {
@@ -900,6 +917,13 @@ fn transform_chart_import(
         let mut branch_options = options.clone();
         branch_options.arrange_seed = result.applied_arrange.seed;
         branch_options.arrange_seed_2p = result.applied_arrange.seed_2p;
+        if result.applied_arrange.side_mirror.is_some_and(|mirror| mirror.reproducible) {
+            // The applied option and seeds already carry the mirror.
+            branch_options.arrange = result.applied_arrange.arrange;
+            branch_options.arrange_pattern = None;
+            branch_options.legacy_arrange_seed = false;
+            branch_options.side_mirror = false;
+        }
         program.transform = Some(Arc::new(move |chart| {
             let import = ImportResult {
                 chart: chart.clone(),
@@ -908,11 +932,32 @@ fn transform_chart_import(
                 bms_switch_choices: Vec::new(),
                 lr2_random_state: None,
             };
-            *chart = transform_chart_for_play(import, &branch_options, false).chart;
+            *chart =
+                transform_chart_for_play(import, &branch_options, false, battle_rng.as_ref()).chart;
         }));
         result.chart.metadata.conditional = Some(Arc::new(program));
     }
     Ok(result)
+}
+
+/// The LR2 sequence after the chart's `#RANDOM` for the battle S-RANDOM (docs/battle.md 23.5):
+/// the play asked for it (`SRandomScheme::BattleLr2V1` with an `lr2_seed`), the arrangement is
+/// S-RANDOM without a recorded lane pattern, and the chart is 5K / 7K. `None` otherwise, and the
+/// sequence stays for the LR2 RANDOM path. Whether the play can really use it (no conversion,
+/// no BATTLE) is decided by [`transform_chart_for_play`].
+fn take_battle_srandom_rng(
+    import: &mut ImportResult,
+    options: &PlaySessionOptions,
+) -> Option<Lr2Mt19937> {
+    if options.s_random_scheme != SRandomScheme::BattleLr2V1
+        || options.arrange != ArrangeOption::SRandom
+        || options.arrange_pattern.is_some()
+        || options.lr2_seed.is_none()
+        || battle_srandom_keys(import.chart.metadata.key_mode).is_none()
+    {
+        return None;
+    }
+    import.lr2_random_state.take()
 }
 
 /// Resolves the LR2 lanes after the chart's `#RANDOM`, then applies those lanes through the
@@ -988,10 +1033,14 @@ fn resolve_lr2_arrangement(
     Some(resolved)
 }
 
+/// `battle_rng` is the LR2 sequence after `#RANDOM` when the battle S-RANDOM was requested (see
+/// [`take_battle_srandom_rng`]); it is cloned, so a chart that is transformed again (the branches
+/// of a conditional chart) gets the same layout.
 fn transform_chart_for_play(
     import: ImportResult,
     options: &PlaySessionOptions,
     add_margin: bool,
+    battle_rng: Option<&Lr2Mt19937>,
 ) -> TransformedPlayChart {
     let mut chart = import.chart;
     let source_ln_profile = ChartLnProfile::from_chart(&chart);
@@ -1069,6 +1118,52 @@ fn transform_chart_for_play(
         options.arrange_pattern.as_deref(),
     )
     .or_else(|| (seven_to_six || seven_to_eight).then(generate_arrange_seed));
+    // Battle Link side mirror (docs/battle.md 17.6): 5K / 7K single play only. Fixed
+    // arrangements are written back as an option and seeds that reproduce the mirrored lanes
+    // (like RIVALCHART MIRROR). Per-note ones (S-RANDOM etc.) cannot be, so their lanes are
+    // mirrored after the arrangement and a replay would not reproduce them.
+    let mut arrange = arrange;
+    let mut arrange_seed = arrange_seed;
+    let mut arrange_seed_2p = options.arrange_seed_2p;
+    let mut arrange_pattern = options.arrange_pattern.as_deref();
+    let mut legacy_arrange_seed = options.legacy_arrange_seed;
+    let mut side_mirror = None;
+    let mut mirror_lanes_after = false;
+    let side_mirror_possible = matches!(source_key_mode, KeyMode::K5 | KeyMode::K7)
+        && key_mode_conversion == KeyModeConversionConfig::Off
+        && !applied_double_option.is_battle();
+    if options.reuse_applied_arrangement {
+        // The applied option and seeds already carry a reproducible mirror.
+        if let Some(applied) = options.side_mirror_applied.filter(|_| side_mirror_possible) {
+            mirror_lanes_after = !applied.reproducible;
+            side_mirror = Some(applied);
+        }
+    } else if options.side_mirror && side_mirror_possible {
+        let (source_seed, source_seed_2p) = (arrange_seed, arrange_seed_2p);
+        let rewritten = mirror_copied_arrangement(
+            source_key_mode,
+            &CopiedArrangement {
+                arrange,
+                arrange_2p: options.arrange_2p,
+                double_option: options.double_option,
+                seed: arrange_seed,
+                seed_2p: arrange_seed_2p,
+                legacy_seed: options.legacy_arrange_seed,
+                pattern: arrange_pattern,
+            },
+        );
+        if let Some(mirrored) = &rewritten {
+            arrange = mirrored.arrange;
+            arrange_seed = mirrored.seed;
+            arrange_seed_2p = mirrored.seed_2p;
+            arrange_pattern = None;
+            legacy_arrange_seed = false;
+        } else {
+            mirror_lanes_after = true;
+        }
+        side_mirror =
+            Some(SideMirror { source_seed, source_seed_2p, reproducible: rewritten.is_some() });
+    }
     if seven_to_six {
         apply_seven_to_six(
             &mut chart,
@@ -1113,18 +1208,51 @@ fn transform_chart_for_play(
     } else {
         options.arrange_2p
     };
-    let mut applied_arrange = apply_arrange_pair(
-        &mut chart,
-        arrange,
-        second_arrange,
-        arrange_seed,
-        options.arrange_seed_2p,
-        options.legacy_arrange_seed,
-        options.s_random_scheme,
-        options.s_random_scheme_2p,
-        options.h_random_threshold_ms,
-        options.arrange_pattern.as_deref(),
-    );
+    // The battle S-RANDOM (docs/battle.md 23.5): 5K / 7K single play without conversion or
+    // BATTLE. It lays the key lanes out first; the ordinary arrangement then has nothing to do
+    // (NORMAL) and its record is rewritten to S-RANDOM of the battle scheme. Anything else that
+    // asked for it falls back to the default scheme.
+    let battle_rng = battle_rng.filter(|_| {
+        side_mirror_possible
+            && arrange == ArrangeOption::SRandom
+            && arrange_pattern.is_none()
+            && options.s_random_scheme == SRandomScheme::BattleLr2V1
+    });
+    let mut applied_arrange = if let Some(rng) = battle_rng {
+        apply_battle_srandom(&mut chart, &mut rng.clone());
+        let mut applied = apply_arrange_pair(
+            &mut chart,
+            ArrangeOption::Normal,
+            second_arrange,
+            arrange_seed,
+            arrange_seed_2p,
+            legacy_arrange_seed,
+            SRandomScheme::BattleLr2V1,
+            None,
+            options.h_random_threshold_ms,
+            None,
+        );
+        applied.arrange = ArrangeOption::SRandom;
+        applied
+    } else {
+        apply_arrange_pair(
+            &mut chart,
+            arrange,
+            second_arrange,
+            arrange_seed,
+            arrange_seed_2p,
+            legacy_arrange_seed,
+            options.s_random_scheme.without_battle(),
+            options.s_random_scheme_2p.map(SRandomScheme::without_battle),
+            options.h_random_threshold_ms,
+            arrange_pattern,
+        )
+    };
+    if mirror_lanes_after {
+        let mirror = mirror_lane_permutation_for_side(source_key_mode, ArrangeSide::P1);
+        apply_lane_permutation(&mut chart, &mirror);
+    }
+    applied_arrange.side_mirror = side_mirror;
     applied_arrange.source_key_mode = Some(source_key_mode);
     if duplicate_primary_for_battle {
         // Arrange the 1P chart first, then clone that resolved placement to

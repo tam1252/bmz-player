@@ -83,18 +83,35 @@ pub enum SRandomScheme {
     /// LR2: no interval threshold; only simultaneous notes and held long notes
     /// keep a lane busy.
     NoThresholdV1,
+    /// The battle S-RANDOM (docs/battle.md 23.3): the destinations come from the LR2 random
+    /// sequence of `lr2_seed` by position only, with no rule against repeating a lane. It is
+    /// requested by a Battle Link `arm` and recorded when it was applied; a chart it cannot
+    /// lay out falls back to [`SRandomScheme::without_battle`].
+    BattleLr2V1,
 }
 
 impl SRandomScheme {
     pub const LEGACY_40MS_V1: &'static str = "legacy_40ms_v1";
     pub const LM_120HZ_V1: &'static str = "lm_120hz_v1";
     pub const NO_THRESHOLD_V1: &'static str = "no_threshold_v1";
+    pub const BATTLE_LR2_V1: &'static str = "battle_lr2_v1";
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Legacy40MsV1 => Self::LEGACY_40MS_V1,
             Self::Lm120HzV1 => Self::LM_120HZ_V1,
             Self::NoThresholdV1 => Self::NO_THRESHOLD_V1,
+            Self::BattleLr2V1 => Self::BATTLE_LR2_V1,
+        }
+    }
+
+    /// The scheme a play uses when the battle S-RANDOM was requested but does not apply (a 9K
+    /// chart, a conversion, BATTLE, an arrangement other than S-RANDOM): the one a Battle Link
+    /// `arm` fixes for both players, the default of the profile (docs/battle.md 23.5).
+    pub fn without_battle(self) -> Self {
+        match self {
+            Self::BattleLr2V1 => Self::from_correction(SRandomCorrectionConfig::default()),
+            other => other,
         }
     }
 
@@ -112,6 +129,7 @@ impl SRandomScheme {
             Self::LEGACY_40MS_V1 => Ok(Self::Legacy40MsV1),
             Self::LM_120HZ_V1 => Ok(Self::Lm120HzV1),
             Self::NO_THRESHOLD_V1 => Ok(Self::NoThresholdV1),
+            Self::BATTLE_LR2_V1 => Ok(Self::BattleLr2V1),
             _ => bail!("unsupported S-RANDOM scheme: {value}"),
         }
     }
@@ -156,6 +174,9 @@ pub struct PlaySessionOptions {
     /// opponent chart and gameplay advances this replay without taking over
     /// the primary input lanes.
     pub battle_opponent: Option<BattleOpponentOptions>,
+    /// The opponent's judgements arrive over Battle Link instead of a replay or
+    /// autoplay (`BattleTargetPlayback::Remote`, docs/battle.md section 11).
+    pub remote_battle_opponent: bool,
     /// Preload-only output consumed by `build_game_session*`.
     pub opponent_chart: Option<Arc<PlayableChart>>,
     pub sample_rate: u32,
@@ -194,6 +215,11 @@ pub struct PlaySessionOptions {
     pub lr2_seed: Option<u32>,
     /// Reflect the copied layout after resolving the LR2 branch and lane sequence.
     pub mirror_lr2_arrangement: bool,
+    /// Mirror the key lanes left to right after the arrangement (Battle Link `arm.mirror`,
+    /// docs/battle.md 17.6). Applies to 5K / 7K single play only.
+    pub side_mirror: bool,
+    /// The side mirror of the play being reused (`reuse_applied_arrangement`).
+    pub side_mirror_applied: Option<SideMirror>,
     /// Recorded `#RANDOM` decisions, in source order, for exact replay.
     pub bms_random_choices: Option<Vec<i32>>,
     /// Recorded `#SWITCH` decisions, in source order, for exact replay.
@@ -252,6 +278,20 @@ pub struct BattleOpponentOptions {
     pub s_random_scheme: SRandomScheme,
     pub s_random_scheme_2p: Option<SRandomScheme>,
     pub h_random_threshold_ms: Option<u32>,
+    /// The opponent's key lanes are mirrored left to right (docs/battle.md 17.6).
+    pub side_mirror: bool,
+}
+
+/// A side mirror applied to the play's layout (Battle Link `arm.mirror`, docs/battle.md 17.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SideMirror {
+    /// The 1P / 2P seeds before the mirror rewrote them (`arm`'s seeds).
+    pub source_seed: Option<i64>,
+    pub source_seed_2p: Option<i64>,
+    /// The applied option and seeds reproduce the mirrored lanes, so a replay shows the same
+    /// layout. False for per-note arrangements (S-RANDOM etc.), whose mirror is applied to the
+    /// lanes afterwards.
+    pub reproducible: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -289,9 +329,17 @@ pub struct AppliedArrange {
     pub seven_to_nine_rule_mode: SevenToNineRuleMode,
     /// LR2 FREQ the session actually played at. Recorded into replays.
     pub freq_semitones: i8,
+    /// Set when a Battle Link side mirror was applied.
+    pub side_mirror: Option<SideMirror>,
 }
 
 impl AppliedArrange {
+    /// The key lanes were mirrored after the arrangement because no option and seeds reproduce
+    /// that layout: a replay records the mark (`ReplayFile::side_mirror`).
+    pub const fn mirrored_after_arrange(&self) -> bool {
+        matches!(self.side_mirror, Some(mirror) if !mirror.reproducible)
+    }
+
     pub const fn key_mode_converted(&self) -> bool {
         !matches!(self.key_mode_conversion, KeyModeConversionConfig::Off)
     }
@@ -458,6 +506,7 @@ impl Default for PlaySessionOptions {
             assist_runtime: AssistRuntime::default(),
             replay_player: None,
             battle_opponent: None,
+            remote_battle_opponent: false,
             opponent_chart: None,
             sample_rate: 48_000,
             gauge_override: None,
@@ -481,6 +530,8 @@ impl Default for PlaySessionOptions {
             bms_random_seed: None,
             lr2_seed: None,
             mirror_lr2_arrangement: false,
+            side_mirror: false,
+            side_mirror_applied: None,
             bms_random_choices: None,
             bms_switch_choices: None,
             arrange_pattern: None,
@@ -510,6 +561,8 @@ pub(crate) const LEGACY_H_RANDOM_THRESHOLD_MS: u32 = 100;
 
 #[path = "play_session/arrange/algorithm.rs"]
 mod arrange_algorithm;
+#[path = "play_session/arrange/battle_srandom.rs"]
+mod arrange_battle_srandom;
 #[path = "play_session/arrange/lr2.rs"]
 mod arrange_lr2;
 #[path = "play_session/arrange/mirror.rs"]
@@ -528,6 +581,8 @@ mod seven_to_eight;
 mod seven_to_nine;
 #[path = "play_session/seven_to_six.rs"]
 mod seven_to_six;
+#[cfg(test)]
+mod side_mirror_tests;
 #[path = "play_session/sp_to_dp.rs"]
 mod sp_to_dp;
 
@@ -535,6 +590,8 @@ pub(crate) use arrange_mirror::{CopiedArrangement, mirror_copied_arrangement};
 pub(crate) use arrange_pipeline::second_player_lane_mask;
 pub use arrange_pipeline::{apply_arrange, apply_arrange_pair, generate_arrange_seed};
 pub(crate) use arrange_pipeline::{flipped_dp_lane, preview_arrange_pattern};
+#[cfg(test)]
+pub(crate) use build::opponent_gauge_state;
 pub use build::{
     InitialSessionHispeed, apply_placeholder_session_visuals, build_game_session,
     build_game_session_with_input_backend, initial_session_hispeed,
@@ -559,6 +616,7 @@ pub use seven_to_six::{apply_seven_to_six, normalize_arrange_for_scratchless_con
 pub use sp_to_dp::apply_sp_to_dp;
 
 use arrange_algorithm::*;
+use arrange_battle_srandom::*;
 use arrange_lr2::*;
 use arrange_permutation::*;
 use arrange_pipeline::*;

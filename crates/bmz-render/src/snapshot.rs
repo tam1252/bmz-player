@@ -305,6 +305,49 @@ pub struct OpponentRenderSnapshot {
     pub end_of_note_elapsed_ms: Option<i32>,
     pub gauge_increase_elapsed_ms: Option<i32>,
     pub gauge_max_elapsed_ms: Option<i32>,
+    /// FAST / SLOW split of the opponent's judgements (counted like the player's own).
+    pub fast_slow_counts: FastSlowJudgeCounts,
+    /// Timing average / population standard deviation in ms, over the judged notes'
+    /// `delta_us`; `None` when not derivable (replay opponents, no judged notes).
+    pub timing_average_ms: Option<f32>,
+    pub timing_stddev_ms: Option<f32>,
+    /// BAD + POOR, plus unprocessed notes when the lamp is FAILED (the player's CB rule).
+    pub combo_break: u32,
+    /// Clear lamp 0..=10 (`ClearType` order): the value the opponent sent, else derived.
+    pub clear_lamp: u8,
+    /// The opponent processed every note.
+    pub all_notes_processed: bool,
+}
+
+/// One player of an arena as the skin sees it (docs/battle-arena.md 2.2, 4.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArenaPlayerRenderSnapshot {
+    /// Seat number (1..=8).
+    pub seat: u8,
+    pub name: String,
+    pub is_self: bool,
+    /// Rank (1..=8). Ties share a rank and skip the next (1, 1, 3).
+    pub rank: u8,
+    /// The value of docs/battle-arena.md 2.3: the EX score at the same note position on Play,
+    /// the final EX score on Result. Drives the bar height and the rank.
+    pub bar_ex: u32,
+    /// The current EX score. Drawn under the bar.
+    pub current_ex: u32,
+    /// Disconnected or quit during the play. Kept in place and drawn dimmed.
+    pub left: bool,
+}
+
+/// Arena (3 or more players) state for the skin: `arenaGraph` and the BMZ refs 20400..=20405.
+/// `None` in a snapshot means no arena.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ArenaRenderSnapshot {
+    pub self_seat: u8,
+    /// Own rank (1..=8).
+    pub self_rank: u8,
+    /// Every result of the arena is settled (Result only).
+    pub result_final: bool,
+    /// Bar order: oneself first, then the others by ascending seat. Colours follow this order.
+    pub players: Vec<ArenaPlayerRenderSnapshot>,
 }
 
 /// Note distribution graphs while playing. Revisions identify the contents, so
@@ -401,7 +444,8 @@ pub struct RenderSnapshot {
     pub gauge_max: f32,
     /// 現在ゲージの合格ライン (beatoraja `GaugeElementProperty.border`)。
     pub gauge_border: f32,
-    pub opponent: Option<OpponentRenderSnapshot>,
+    /// Boxed: `WinitApp` holds a `RenderSnapshot` and must stay below its stack-size bound.
+    pub opponent: Option<Box<OpponentRenderSnapshot>>,
     pub hispeed: f32,
     /// skinに表示するHS値。Classic + HS-FIXではBPM150基準の値。`None` は `hispeed` と同じ。
     pub hispeed_display: Option<f32>,
@@ -448,6 +492,11 @@ pub struct RenderSnapshot {
     pub best_ex_score: Option<u32>,
     pub projected_best_ex_score: Option<u32>,
     pub target_ex_score: Option<u32>,
+    /// 対戦相手(Battle Link)の判定列から求めた、自分の現在のノーツ位置でのターゲットEX。
+    /// Someなら「最終ターゲット x 進行率」の代わりにターゲットの現在値として使う。
+    pub projected_target_ex_score: Option<u32>,
+    /// The arena (3 or more players) standing; `None` outside an arena (docs/battle-arena.md).
+    pub arena: Option<ArenaRenderSnapshot>,
     pub judge_timing_offset_ms: i32,
     pub judge_timing_auto_adjust: bool,
     /// beatoraja `NUMBER_MAINBPM` (92) 用の代表 BPM。

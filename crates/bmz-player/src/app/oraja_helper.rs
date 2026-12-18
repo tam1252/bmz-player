@@ -399,7 +399,7 @@ impl WinitApp {
     }
 }
 
-fn helper_play_allowed(
+pub(super) fn helper_play_allowed(
     viewer: bool,
     practice: bool,
     score_save_disabled: bool,

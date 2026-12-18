@@ -1,0 +1,9 @@
+# /etc/cloudflared/config.yml の例。<TUNNEL_ID> は `cloudflared tunnel create bms-battle` が表示する値。
+tunnel: <TUNNEL_ID>
+credentials-file: /etc/cloudflared/<TUNNEL_ID>.json
+
+ingress:
+  - hostname: battle.example.net
+    service: http://127.0.0.1:8080
+  # ほかの名前への要求は404にする（この行は最後に必要）。
+  - service: http_status:404

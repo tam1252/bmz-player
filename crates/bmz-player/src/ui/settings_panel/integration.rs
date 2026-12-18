@@ -72,6 +72,22 @@ pub(super) fn build_integration_settings_sections(
             );
         });
 
+    SettingsSection::new(SettingsPage::Integration, tr!(text, "settings-battle-link-enabled"))
+        .scope(tr!(text, "settings-scope-app"))
+        .id_salt("settings_battle_link")
+        .show(ui, |ui| {
+            ui.checkbox(&mut config.battle_link_enabled, tr!(text, "settings-battle-link-enabled"));
+            ui.horizontal(|ui| {
+                ui.label(tr!(text, "settings-battle-link-port"));
+                ui.add(egui::DragValue::new(&mut config.battle_link_port).range(1..=65535));
+            });
+            ui.checkbox(
+                &mut config.battle_link_opponent_side,
+                tr!(text, "settings-battle-link-opponent-side"),
+            );
+            ui.label(tr!(text, "settings-battle-link-hint"));
+        });
+
     *obs_enabled_changed |= build_obs_settings_section(
         ui,
         config,

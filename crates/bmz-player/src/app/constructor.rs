@@ -479,6 +479,7 @@ impl WinitApp {
             },
             integrations: IntegrationRuntimeState {
                 oraja_helper: Default::default(),
+                battle_link: Default::default(),
                 obs_config_deferred: false,
                 obs_controller,
                 applied_obs_config,

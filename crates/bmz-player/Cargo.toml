@@ -85,6 +85,7 @@ bmz-skin-assets = { path = "../bmz-skin-assets" }
 bmz-song-resource = { path = "../bmz-song-resource" }
 bmz-video = { path = "../bmz-video" }
 bmz-updater = { path = "../bmz-updater" }
+bms-battle-proto = { path = "../bms-battle-proto" }
 semver = "1"
 
 [build-dependencies]

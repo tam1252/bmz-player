@@ -99,6 +99,7 @@ pub(super) fn normal_applied_arrange(
         seven_to_nine_type: SevenToNineType::default(),
         seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
         freq_semitones: 0,
+        side_mirror: None,
     }
 }
 
@@ -155,6 +156,7 @@ pub(super) fn apply_arrange_internal(
             seven_to_nine_type: SevenToNineType::default(),
             seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
             freq_semitones: 0,
+            side_mirror: None,
         };
     }
 
@@ -186,6 +188,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
         ArrangeOption::Random => {
@@ -212,6 +215,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
         ArrangeOption::RRandom => {
@@ -238,6 +242,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
         ArrangeOption::RandomEx => {
@@ -264,6 +269,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
         ArrangeOption::FRandom | ArrangeOption::MFRandom => {
@@ -290,6 +296,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
         ArrangeOption::SRandom
@@ -326,6 +333,7 @@ pub(super) fn apply_arrange_internal(
                 seven_to_nine_type: SevenToNineType::default(),
                 seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
                 freq_semitones: 0,
+                side_mirror: None,
             }
         }
     }
@@ -398,6 +406,7 @@ pub fn apply_arrange_pair(
             seven_to_nine_type: SevenToNineType::default(),
             seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
             freq_semitones: 0,
+            side_mirror: None,
         };
     }
 
@@ -449,6 +458,7 @@ pub fn apply_arrange_pair(
         seven_to_nine_type: SevenToNineType::default(),
         seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
         freq_semitones: 0,
+        side_mirror: None,
     }
 }
 

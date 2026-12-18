@@ -1,0 +1,15 @@
+#PLAYER 1
+#TITLE Arm5 Permutation
+#ARTIST Local test
+#BPM 120
+#PLAYLEVEL 1
+#RANK 3
+#TOTAL 200
+#WAV01 silence.wav
+
+#00111:01
+#00212:01
+#00313:01
+#00414:01
+#00515:01
+#00616:01

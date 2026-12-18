@@ -13,7 +13,7 @@ impl WinitApp {
             self.boot.profile_config.play.auto_play,
             play_skin_key_mode,
             self.play_skin_previous_best_ex_score(chart_id, options),
-            &self.boot.profile_config.display_name,
+            self.skin_player_name(),
             skin_attempt,
         );
         self.apply_lr2_play_best_clear_load_state(
@@ -562,6 +562,8 @@ impl WinitApp {
         self.play.play_lane_target = lane_target;
         self.play.active_play = Some(active_play);
         self.publish_helper_play();
+        self.restart_battle_link_remote_delivery();
+        self.publish_battle_link_play();
         if self.integrations.applied_obs_config.rules.is_some() {
             // Course stages/practice attempts may replace Play without another screen.
             self.integrations.last_obs_event_key = None;

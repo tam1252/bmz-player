@@ -302,6 +302,8 @@ pub(super) struct AppJobs {
 
 pub(super) struct IntegrationRuntimeState {
     pub(super) oraja_helper: super::oraja_helper::HelperClient,
+    /// Boxed to keep `WinitApp` small (it is on the stack; see `winit_app_stack_size_stays_bounded`).
+    pub(super) battle_link: Box<super::battle_link::BattleLinkRuntime>,
     /// 演奏中に編集されたOBS設定は、録画の保存判定を守るため次回起動へ保留する。
     pub(super) obs_config_deferred: bool,
     pub(super) obs_controller: Option<crate::obs::ObsController>,

@@ -70,6 +70,11 @@ pub struct ReplayFile {
     /// beatoraja input timestamps omit the chart's runtime start-note margin.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub input_excludes_start_margin: bool,
+    /// The key lanes were mirrored left to right after the arrangement (Battle Link side mirror
+    /// of a per-note arrangement such as S-RANDOM, docs/battle.md 17.6). Omitted when false;
+    /// versions that do not know it play the unmirrored layout.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub side_mirror: bool,
     #[serde(default)]
     pub arrange_seed: Option<i64>,
     #[serde(default)]
@@ -195,6 +200,7 @@ impl ReplayFile {
             freq_semitones: None,
             judge_algorithm: None,
             input_excludes_start_margin: false,
+            side_mirror: false,
             arrange_seed,
             arrange_seed_2p: None,
             lr2_seed: None,
@@ -253,6 +259,11 @@ impl ReplayFile {
         self.applied_double_option = applied_double_option.to_persistent_str().to_string();
         self.gauge_type = gauge_type.as_str().to_string();
         self.h_random_threshold_ms = h_random_threshold_ms;
+        self
+    }
+
+    pub fn with_side_mirror(mut self, side_mirror: bool) -> Self {
+        self.side_mirror = side_mirror;
         self
     }
 
@@ -581,6 +592,34 @@ fn hex_digit(byte: u8) -> Result<u8> {
 
 #[cfg(test)]
 mod tests {
+    /// M5 (storage): the side-mirror flag is written only when true and read back; a file
+    /// without the key (an older version) reads as false (docs/battle.md 17.6).
+    #[test]
+    fn side_mirror_m5_flag_is_written_only_when_true_and_read_back() {
+        let mirrored =
+            ReplayFile::new([1; 32], 1, None, ArrangeOption::SRandom, Some(5), None, vec![])
+                .with_side_mirror(true);
+        let text = toml::to_string(&mirrored).unwrap();
+        assert!(text.contains("side_mirror = true"), "flag written: {text}");
+        assert!(parse_replay(&text).unwrap().side_mirror);
+
+        let plain =
+            ReplayFile::new([1; 32], 1, None, ArrangeOption::SRandom, Some(5), None, vec![]);
+        let text = toml::to_string(&plain).unwrap();
+        assert!(!text.contains("side_mirror"), "false flag must not be written: {text}");
+        let read = parse_replay(&text).unwrap();
+        assert!(!read.side_mirror);
+        assert_eq!(read.arrange_option(), ArrangeOption::SRandom);
+    }
+
+    #[test]
+    fn side_mirror_m5_old_text_without_the_key_reads_as_unmirrored() {
+        let plain = ReplayFile::new([1; 32], 1, None, ArrangeOption::Random, Some(9), None, vec![]);
+        let text = toml::to_string(&plain).unwrap();
+        assert!(!text.contains("side_mirror"));
+        assert!(!parse_replay(&text).unwrap().side_mirror);
+    }
+
     #[test]
     fn judge_revision_and_recorded_rates_survive_round_trip() {
         use bmz_gameplay::judge::window::JudgeWindowRates;

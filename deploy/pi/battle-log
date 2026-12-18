@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""公開中継サーバーに残っている記録を、Raspberry Pi のターミナルで見る。
+
+  battle-log                今日のまとめと、最近の対戦
+  battle-log live           いま起きていることを流し続ける（Ctrl+C で終わる）
+  battle-log rooms [日数]   部屋の一覧（既定は今日と昨日）
+  battle-log list [件数]    届いた対戦の記録と報告の一覧（既定は20件。アリーナの記録も含む）
+  battle-log show 番号      1件を詳しく見る（R-… の番号、部屋コード、対戦番号のどれでもよい）
+  battle-log problems       おかしな点の印がついた記録と、利用者からの報告だけ
+
+記録は読むだけで、書き換えません。名前とIPアドレスは、もともと記録に入っていません。
+"""
+import glob
+import json
+import os
+import sys
+import time
+
+DATA = os.environ.get("BMZ_BATTLE_DATA", "/var/lib/bmz-battle")
+RELAY = os.path.join(DATA, "relay")
+REPORTS = os.path.join(DATA, "reports")
+
+# 2人の部屋の記録にも、アリーナの記録にも通じる言い方にする。
+CHECKS = {
+    "result_mismatch": "プレイヤーの結果とツールが数えたスコアが違う",
+    "total_notes_mismatch": "参加者のノーツ数が違う",
+    "final_missing_me": "この記録を送ったツールの側の結果が届いていない",
+    "final_missing_peer": "ほかの参加者の結果が届いていない（途中で出た人を除く）",
+    "layout_unknown": "配置が同じかどうか決まらなかった",
+    "unknown_note_ids": "ほかの人の判定を対応づけられなかった",
+    "start_failed": "曲を始められなかった",
+    "start_gap": "開始が0.5秒より大きくずれた",
+    "link_dropped": "プレイヤーとの接続が切れた",
+    "relay_dropped": "中継（相手）との接続が切れた",
+    "member_left": "プレイ中に、ほかの人が部屋を出た",
+    "bad_link_message": "プレイヤーから読めないメッセージが届いた",
+    "aborted": "曲の途中でやめた",
+}
+
+# result のクリアの種類（ラウンドの参加者の clear）
+CLEARS = {
+    "no_play": "NO PLAY", "failed": "FAILED", "assist_easy": "ASSIST EASY",
+    "light_assist_easy": "LIGHT ASSIST EASY", "easy": "EASY", "normal": "NORMAL", "hard": "HARD",
+    "ex_hard": "EX HARD", "full_combo": "FULL COMBO", "perfect": "PERFECT", "max": "MAX",
+}
+
+
+def clock(ms, date=True):
+    return time.strftime("%m-%d %H:%M:%S" if date else "%H:%M:%S", time.localtime(ms / 1000.0))
+
+
+def span(secs):
+    secs = int(secs or 0)
+    if secs < 60:
+        return "%d秒" % secs
+    if secs < 3600:
+        return "%d分%02d秒" % (secs // 60, secs % 60)
+    return "%d時間%02d分" % (secs // 3600, secs % 3600 // 60)
+
+
+def size(n):
+    n = n or 0
+    if n < 1024:
+        return "%d B" % n
+    if n < 1024 * 1024:
+        return "%.0f KiB" % (n / 1024.0)
+    return "%.1f MiB" % (n / 1048576.0)
+
+
+def read_lines(path):
+    out = []
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    out.append(json.loads(line))
+                except ValueError:
+                    pass
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def relay_files(days):
+    files = sorted(glob.glob(os.path.join(RELAY, "relay-*.jsonl")))
+    return files[-days:] if days else files
+
+
+def client_text(c):
+    if not c:
+        return "版の不明なツール"
+    return "ツール %s（ビルド%s・%s）" % (c.get("version", "?"), c.get("build", "?"), c.get("os", "?"))
+
+
+# ---- 部屋 ----
+
+def build_rooms(events):
+    """運用の記録から、部屋ごとの経過を組み立てる。"""
+    rooms, order, conn_room, failed = {}, [], {}, []
+    for e in events:
+        ev = e.get("event")
+        if ev == "create":
+            r = {"code": e.get("room"), "t": e["t"], "host": e.get("client"), "guest": None,
+                 "joined": None, "end": None, "end_reason": None, "bytes": 0, "conns": [e.get("conn")]}
+            rooms[(e.get("room"), e["t"])] = r
+            order.append(r)
+            conn_room[e.get("conn")] = r
+        elif ev == "join":
+            if e.get("result") == "ok":
+                r = next((x for x in reversed(order) if x["code"] == e.get("room") and x["end"] is None), None)
+                if r:
+                    r["guest"], r["joined"] = e.get("client"), e["t"]
+                    r["conns"].append(e.get("conn"))
+                    conn_room[e.get("conn")] = r
+            else:
+                failed.append(e)
+        elif ev == "leave":
+            r = conn_room.get(e.get("conn"))
+            if r:
+                r["end"], r["end_reason"] = e["t"], e.get("reason")
+        elif ev == "conn_close":
+            r = conn_room.pop(e.get("conn"), None)
+            if r:
+                r["bytes"] += e.get("bytes_in", 0)
+                if r["end"] is None:
+                    r["end"], r["end_reason"] = e["t"], e.get("reason")
+        elif ev == "start":
+            # サーバーが起動し直した。それまでの部屋は、そこで終わっている。
+            for r in order:
+                if r["end"] is None:
+                    r["end"], r["end_reason"] = e["t"], "restart"
+            conn_room.clear()
+    return order, failed
+
+
+END = {"leave": "退出", "closed": "切断", "expired": "時間切れ", "restart": "サーバーの再起動"}
+
+
+def room_line(r):
+    if r["end"] is None:
+        state = "いま使用中"
+    else:
+        state = "%s（%s）" % (span((r["end"] - r["t"]) / 1000), END.get(r["end_reason"], r["end_reason"] or "?"))
+    who = "2人" if r["joined"] else "相手は入らず"
+    return "%s  部屋 %s  %s  %s  中継 %s" % (clock(r["t"]), r["code"], who, state, size(r["bytes"]))
+
+
+def cmd_rooms(args):
+    days = int(args[0]) if args else 2
+    events = []
+    for path in relay_files(days):
+        events += read_lines(path)
+    rooms, failed = build_rooms(events)
+    if not rooms and not failed:
+        print("この期間に、部屋は作られていません。")
+        return
+    print("部屋の一覧（直近%d日・%d部屋）\n" % (days, len(rooms)))
+    for r in rooms:
+        print("  " + room_line(r))
+        print("      作った側: %s" % client_text(r["host"]))
+        if r["joined"]:
+            print("      入った側: %s（作ってから%s後）" % (client_text(r["guest"]), span((r["joined"] - r["t"]) / 1000)))
+    if failed:
+        print("\n入れなかった接続（%d件）" % len(failed))
+        for e in failed:
+            print("  %s  部屋 %s  理由 %s  %s" % (clock(e["t"]), e.get("room"), e.get("result"), client_text(e.get("client"))))
+
+
+# ---- 対戦の記録 ----
+
+def index_rows():
+    return read_lines(os.path.join(REPORTS, "index.jsonl"))
+
+
+def load_report(row):
+    path = os.path.join(REPORTS, row.get("date", ""), row["id"] + ".json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+APPS = {"bmz-player": "BMZ", "openlr2": "OpenLR2-Battle"}
+ENGINES = {"bmz": "BMZ", "lr2": "OpenLR2-Battle"}
+
+
+def app_label(info):
+    """プレイヤーの種類の呼び方。app がわかればそれを、なければ engine から決める。"""
+    info = info or {}
+    app = info.get("app")
+    if app:
+        return APPS.get(app, app)
+    return ENGINES.get(info.get("engine"), "")
+
+
+def labels(report):
+    """記録を送ったツールと、その相手の呼び方。部屋を作った側か入った側かと、プレイヤーの種類で呼ぶ。"""
+    report = report or {}
+    role = (report.get("connection") or {}).get("role")
+    me, peer = {"host": ("作った側", "入った側"), "guest": ("入った側", "作った側")}.get(role, ("自分", "相手"))
+    a, b = app_label(report.get("player")), app_label(report.get("peer"))
+    return (me + ("（%s）" % a if a else ""), peer + ("（%s）" % b if b else ""))
+
+
+def is_arena(report):
+    """アリーナの部屋の記録（schema 2）か。"""
+    report = report or {}
+    return report.get("schema") == 2 or report.get("kind") == "arena_session"
+
+
+def arena_people(report):
+    """部屋にいた人を、席の順に [(席, 入った順, 呼び方, この記録の人か, 同じ席の何人目か, peers の項目)] で返す。"""
+    conn = report.get("connection") or {}
+    people = []
+    if conn.get("seat") is not None:
+        people.append((conn["seat"], 0, app_label(report.get("player")) or "不明", True, 1, None))
+    count = {}
+    for i, peer in enumerate(report.get("peers") or [], 1):
+        seat = peer.get("seat")
+        count[seat] = count.get(seat, 0) + 1
+        people.append((seat, i, app_label(peer) or "不明", False, count[seat], peer))
+    people.sort(key=lambda x: (x[0] if x[0] is not None else 99, x[1]))
+    return people
+
+
+def seat_text(person):
+    """「席1（BMZ・この記録の人）」のような言い方。同じ席に後から入った人には、その旨をつける。"""
+    note = "この記録の人" if person[3] else ("同じ席に後から入った人" if person[4] > 1 else "")
+    return "席%s（%s）" % (person[0], person[2] + ("・" + note if note else ""))
+
+
+def clear_text(clear):
+    return CLEARS.get(clear, clear) if clear else "クリアなし"
+
+
+def ordered(report, rd):
+    """部屋を作った側を先にして、(呼び方, 記録) を2つ返す。"""
+    me, peer = labels(report)
+    pair = [(me, rd.get("me")), (peer, rd.get("peer"))]
+    guest = ((report or {}).get("connection") or {}).get("role") == "guest"
+    return pair[::-1] if guest else pair
+
+
+def score_text(side):
+    if not side:
+        return "記録なし"
+    text = "EX %s/%s" % (side.get("ex", "?"), side.get("max_ex", "?"))
+    if side.get("bp") is not None:
+        text += "  BP %s" % side["bp"]
+    if not side.get("final"):
+        text += "（結果は届かず）"
+    return text
+
+
+def arena_round_lines(rd, pad="    "):
+    """アリーナのラウンド。参加者を順位の順に並べる。"""
+    chart = rd.get("chart") or {}
+    out = ["%s第%sラウンド%s  %s  [%s・%sノーツ]" % (
+        pad, rd.get("number", "?"), "（見学）" if rd.get("spectating") else "",
+        chart.get("title") or "（曲名なし）", chart.get("mode", "?"), chart.get("total_notes", "?"))]
+    players = sorted(rd.get("players") or [], key=lambda p: (p.get("rank") is None, p.get("rank") or 0, p.get("seat") or 0))
+    for p in players:
+        rank = "%s位" % p["rank"] if p.get("rank") is not None else "順位なし"
+        text = "%s  席%s%s  EX %s/%s" % (rank, p.get("seat", "?"), "（この記録の人）" if p.get("me") else "",
+                                      p.get("ex", "?"), p.get("max_ex", "?"))
+        if p.get("bp") is not None:
+            text += "  BP %s" % p["bp"]
+        text += "  " + clear_text(p.get("clear"))
+        if p.get("left"):
+            text += "  途中で出た"
+        elif not p.get("final"):
+            text += "  （結果は届かず）"
+        out.append("%s  %s" % (pad, text))
+    notes = []
+    if rd.get("start_gap_ms") is not None:
+        notes.append("開始のずれ %s ms" % rd["start_gap_ms"])
+    if rd.get("manual_start"):
+        notes.append("手動で開始")
+    if rd.get("same_layout") is not None:
+        notes.append("同じ配置" if rd["same_layout"] else "配置が違う")
+    if notes:
+        out.append("%s  %s" % (pad, "、".join(notes)))
+    for c in rd.get("checks") or []:
+        out.append("%s  ※ %s（%s）" % (pad, CHECKS.get(c, "印"), c))
+    return out
+
+
+def round_lines(report, rd, pad="    "):
+    if is_arena(report):
+        return arena_round_lines(rd, pad)
+    chart = rd.get("chart") or {}
+    me, peer = labels(report)
+    win = {"me": me + "の勝ち", "peer": peer + "の勝ち", "draw": "引き分け"}.get(rd.get("winner"), "勝敗なし")
+    (n1, s1), (n2, s2) = ordered(report, rd)
+    out = ["%s第%sラウンド  %s  [%s・%sノーツ]" % (pad, rd.get("number", "?"), chart.get("title") or "（曲名なし）",
+                                                  chart.get("mode", "?"), chart.get("total_notes", "?"))]
+    out.append("%s  %s %s ／ %s %s  → %s" % (pad, n1, score_text(s1), n2, score_text(s2), win))
+    notes = []
+    if rd.get("start_gap_ms") is not None:
+        notes.append("開始のずれ %s ms" % rd["start_gap_ms"])
+    if rd.get("manual_start"):
+        notes.append("手動で開始")
+    if rd.get("same_layout") is not None:
+        notes.append("同じ配置" if rd["same_layout"] else "配置が違う")
+    if notes:
+        out.append("%s  %s" % (pad, "、".join(notes)))
+    for c in rd.get("checks") or []:
+        out.append("%s  ※ %s（%s）" % (pad, CHECKS.get(c, "印"), c))
+    return out
+
+
+def kind_label(row):
+    kind = row.get("kind")
+    if kind == "manual":
+        return "報告"
+    if kind == "arena_session":
+        cap = row.get("capacity")
+        return "アリーナ（%d人）" % cap if isinstance(cap, int) else "アリーナ"
+    return "対戦"
+
+
+def row_line(row):
+    kind = kind_label(row)
+    engines = " 対 ".join(ENGINES.get(e, e or "?") for e in row.get("engines") or [])
+    marks = ""
+    if row.get("checks"):
+        marks = "  ※ " + ", ".join(row["checks"])
+    if row.get("has_comment"):
+        marks += "  コメントあり"
+    return "%s  %s  %s  %s  ビルド%s%s" % (clock(row.get("received_at", 0)), row.get("id"), kind, engines,
+                                         row.get("build", "?"), marks)
+
+
+def print_rows(rows, detail=True):
+    for row in rows:
+        print("  " + row_line(row))
+        if not detail or row.get("kind") == "manual":
+            continue
+        report = (load_report(row) or {}).get("report") or {}
+        for rd in report.get("rounds") or []:
+            chart = rd.get("chart") or {}
+            if is_arena(report):
+                top = next((p for p in rd.get("players") or [] if p.get("rank") == 1), None)
+                print("      %s. %s  %s" % (rd.get("number", "?"), chart.get("title") or "（曲名なし）",
+                                           "1位 席%s（EX %s）" % (top.get("seat", "?"), top.get("ex", "?")) if top else "順位なし"))
+                continue
+            (n1, s1), (n2, s2) = ordered(report, rd)
+            print("      %s. %s  %s %s 対 %s %s" % (rd.get("number", "?"), chart.get("title") or "（曲名なし）",
+                                                  n1, (s1 or {}).get("ex", "?"), n2, (s2 or {}).get("ex", "?")))
+
+
+def cmd_list(args):
+    n = int(args[0]) if args else 20
+    rows = index_rows()
+    if not rows:
+        print("届いた記録は、まだありません。")
+        return
+    print("届いた記録（新しいものから%d件・全%d件）\n" % (min(n, len(rows)), len(rows)))
+    print_rows(list(reversed(rows[-n:])))
+    print("\n1件を詳しく見る: battle-log show 番号")
+    print("1回の対戦につき、2人のツールから1件ずつ届きます（記録を送る設定の人だけ）。")
+    if any(r.get("kind") == "arena_session" for r in rows):
+        print("アリーナの部屋の記録は、部屋にいた人数ぶんのツールから1件ずつ届きます。")
+
+
+def cmd_problems(_args):
+    rows = [r for r in index_rows() if r.get("checks") or r.get("kind") == "manual"]
+    if not rows:
+        print("おかしな点の印がついた記録も、利用者からの報告もありません。")
+        return
+    print("調べたほうがよい記録（%d件）\n" % len(rows))
+    print_rows(list(reversed(rows)), detail=False)
+    print("\n1件を詳しく見る: battle-log show 番号")
+
+
+def cmd_show(args):
+    if not args:
+        sys.exit("番号を指定してください。例: battle-log show R-7K2M9QXA")
+    key = args[0].strip()
+    found = []
+    for row in index_rows():
+        if row.get("id", "").upper() == key.upper() or (row.get("session") or "").startswith(key.lower()):
+            found.append((row, load_report(row)))
+    if not found:
+        for row in index_rows():
+            doc = load_report(row)
+            conn = ((doc or {}).get("report") or {}).get("connection") or {}
+            if (conn.get("room") or "").upper() == key.upper():
+                found.append((row, doc))
+    if not found:
+        sys.exit("「%s」に当たる記録は見つかりません。" % key)
+    for row, doc in found:
+        show_one(row, doc, "-v" in args)
+        print()
+
+
+def show_arena(r, verbose):
+    """アリーナの部屋の記録（schema 2）の本体。"""
+    tool, player = r.get("tool") or {}, r.get("player")
+    conn, room = r.get("connection") or {}, r.get("room") or {}
+    print("  対戦番号   %s" % r.get("session"))
+    print("  部屋にいた人")
+    for person in arena_people(r):
+        if person[3]:
+            detail = "ツール %s（ビルド%s・%s %s）・プレイヤー %s" % (
+                tool.get("version"), tool.get("build"), tool.get("os"), tool.get("arch"),
+                "%s %s（%s）" % (app_label(player), player.get("version"), player.get("engine")) if player else "つながっていない")
+        else:
+            peer = person[5]
+            detail = "プレイヤー %s %s（%s）・ツールのビルド%s" % (
+                app_label(peer), peer.get("version"), peer.get("engine"), peer.get("build")
+            ) if peer.get("version") is not None else "ツール同士の挨拶の前に出た"
+        print("    %s  %s" % (seat_text(person), detail))
+    role = {"host": "ホストだった", "guest": "ホストではなかった"}.get(conn.get("role"), conn.get("role"))
+    line = "  接続       この記録は、部屋を出た時点で%sツールから届いた・%s" % (role, conn.get("scope"))
+    if conn.get("room"):
+        line += "・部屋 %s" % conn["room"]
+    print(line)
+    print("             定員 %s人・この記録の席 %s" % (conn.get("capacity"), conn.get("seat")))
+    line = "             部屋に入るまで %s ms" % conn.get("prepare_ms")
+    rtt = conn.get("rtt_ms")
+    if rtt:
+        line += "、往復 %s〜%s ms（中央 %s）" % (rtt.get("min"), rtt.get("max"), rtt.get("median"))
+    if conn.get("fallback"):
+        line += "、公開サーバーから切り替え（%s）" % conn["fallback"]
+    print(line)
+    if conn.get("relay_errors"):
+        print("             中継とのエラー: %s" % ", ".join(conn["relay_errors"]))
+    if conn.get("link_drops"):
+        print("             プレイヤーとの接続が切れた回数: %s" % conn["link_drops"])
+    st = room.get("settings") or {}
+    print("  部屋       %s・配置 %s・選曲 %s・ラウンド数 %s" % (
+        span(room.get("secs")), st.get("arrange") or "各自", st.get("pick"), st.get("rounds") or "制限なし"))
+    side, arr = room.get("side") or {}, room.get("arrange") or {}
+    print("             この記録の人: %s・配置 %s" % ((side.get("me") or "不明").upper(), arr.get("me") or "不明"))
+    rounds = r.get("rounds") or []
+    print("  ラウンド   %d" % len(rounds))
+    for rd in rounds:
+        for text in arena_round_lines(rd):
+            print(text)
+
+
+def show_one(row, doc, verbose):
+    label = {"manual": "利用者からの報告", "arena_session": "対戦の記録（アリーナ）"}.get(row.get("kind"), "対戦の記録")
+    print("■ %s  %s  %s に受信" % (row["id"], label, clock(row.get("received_at", 0))))
+    if doc is None:
+        print("  本体のファイルがありません（保存期間を過ぎて消えた可能性があります）。")
+        return
+    r = doc.get("report") or {}
+    if is_arena(r):
+        show_arena(r, verbose)
+        show_tail(r, verbose)
+        return
+    tool, player, peer = r.get("tool") or {}, r.get("player"), r.get("peer")
+    conn, room = r.get("connection") or {}, r.get("room") or {}
+    print("  対戦番号   %s" % r.get("session"))
+    me_name, peer_name = labels(r)
+    print("  %s   ツール %s（ビルド%s・%s %s）" % (me_name, tool.get("version"), tool.get("build"), tool.get("os"), tool.get("arch")))
+    print("             プレイヤー %s" % ("%s %s（%s）" % (app_label(player), player.get("version"), player.get("engine"))
+                                     if player else "つながっていない"))
+    print("  %s   %s" % (peer_name, "プレイヤー %s %s（%s）・ツールのビルド%s" % (
+        app_label(peer), peer.get("version"), peer.get("engine"), peer.get("build")) if peer else "いない"))
+    role = {"host": "部屋を作った側", "guest": "部屋に入った側"}.get(conn.get("role"), conn.get("role"))
+    line = "  接続       この記録は%sのツールから届いた・%s" % (role, conn.get("scope"))
+    if conn.get("room"):
+        line += "・部屋 %s" % conn["room"]
+    print(line)
+    line = "             部屋に入るまで %s ms" % conn.get("prepare_ms")
+    rtt = conn.get("rtt_ms")
+    if rtt:
+        line += "、往復 %s〜%s ms（中央 %s）" % (rtt.get("min"), rtt.get("max"), rtt.get("median"))
+    if conn.get("fallback"):
+        line += "、公開サーバーから切り替え（%s）" % conn["fallback"]
+    print(line)
+    if conn.get("relay_errors"):
+        print("             相手との接続のエラー: %s" % ", ".join(conn["relay_errors"]))
+    if conn.get("link_drops"):
+        print("             プレイヤーとの接続が切れた回数: %s" % conn["link_drops"])
+    st = room.get("settings") or {}
+    print("  部屋       %s・配置 %s・選曲 %s・ラウンド数 %s" % (
+        span(room.get("secs")), st.get("arrange") or "各自", st.get("pick"), st.get("rounds") or "制限なし"))
+    side, arr = room.get("side") or {}, room.get("arrange") or {}
+    print("             %s: %s・配置 %s ／ %s: %s・配置 %s" % (
+        me_name, (side.get("me") or "不明").upper(), arr.get("me") or "不明",
+        peer_name, (side.get("peer") or "不明").upper(), arr.get("peer") or "不明"))
+    rounds = r.get("rounds") or []
+    print("  ラウンド   %d" % len(rounds))
+    for rd in rounds:
+        for text in round_lines(r, rd):
+            print(text)
+    show_tail(r, verbose)
+
+
+def show_tail(r, verbose):
+    """報告の本文、ログ。2人の部屋とアリーナで同じ。"""
+    if r.get("comment"):
+        print("  コメント   %s" % r["comment"])
+    if r.get("contact"):
+        print("  連絡先     %s" % r["contact"])
+    log = r.get("log") or []
+    if log:
+        print("  警告とエラー（%d行）" % len(log))
+        for item in (log if verbose else log[-15:]):
+            print("    [%s] %s: %s" % (item.get("level"), item.get("target"), item.get("msg")))
+    debug = r.get("debug_log") or []
+    if debug:
+        if verbose:
+            print("  ツールのログ（%d行）" % len(debug))
+            for item in debug:
+                print("    [%s] %s: %s" % (item.get("level"), item.get("target"), item.get("msg")))
+        else:
+            print("  ツールのログが%d行ついています。見るには、末尾に -v をつけます。" % len(debug))
+
+
+# ---- まとめ ----
+
+def cmd_today(_args):
+    files = relay_files(1)
+    events = read_lines(files[-1]) if files else []
+    rooms, failed = build_rooms(events)
+    conns = sum(1 for e in events if e.get("event") == "conn_open")
+    people = len({e.get("ip") for e in events if e.get("event") == "conn_open"})
+    limits = sum(1 for e in events if e.get("event") == "limit")
+    starts = [e for e in events if e.get("event") == "start"]
+    day = os.path.basename(files[-1])[6:16] if files else "（記録なし）"
+    print("公開中継サーバー  %s（日付の区切りはUTC。日本時間の9時に替わります）\n" % day)
+    if starts:
+        print("  サーバーの起動   %s%s" % (clock(starts[-1]["t"]), "（この日に%d回）" % len(starts) if len(starts) > 1 else ""))
+    print("  部屋             %d（2人そろったもの %d、いま使用中 %d）" % (
+        len(rooms), sum(1 for r in rooms if r["joined"]), sum(1 for r in rooms if r["end"] is None)))
+    print("  接続             %d回、接続元 %d" % (conns, people))
+    print("  入れなかった接続 %d、上限で断った接続 %d" % (len(failed), limits))
+    rows = index_rows()
+    today = [r for r in rows if r.get("date") == day]
+    print("  届いた記録       %d（うち利用者からの報告 %d、印つき %d）" % (
+        len(today), sum(1 for r in today if r.get("kind") == "manual"), sum(1 for r in today if r.get("checks"))))
+    if rooms:
+        print("\n最近の部屋")
+        for r in rooms[-5:]:
+            print("  " + room_line(r))
+    if rows:
+        print("\n最近の記録")
+        print_rows(list(reversed(rows[-5:])))
+    print("\nほかの見方: battle-log live / rooms / list / show 番号 / problems")
+
+
+# ---- 流し続ける ----
+
+def live_text(e, known):
+    ev = e.get("event")
+    if ev == "create":
+        known[e.get("conn")] = e.get("room")
+        return "部屋 %s ができた  %s" % (e.get("room"), client_text(e.get("client")))
+    if ev == "join":
+        if e.get("result") == "ok":
+            known[e.get("conn")] = e.get("room")
+            return "部屋 %s に相手が入った  %s" % (e.get("room"), client_text(e.get("client")))
+        return "部屋 %s に入れなかった（%s）  %s" % (e.get("room"), e.get("result"), client_text(e.get("client")))
+    if ev == "leave":
+        return "部屋 %s から出た（%s）" % (e.get("room"), END.get(e.get("reason"), e.get("reason")))
+    if ev == "conn_close":
+        room = known.pop(e.get("conn"), None)
+        if room is None:
+            return None  # 部屋を使わなかった接続（つながるかどうかの確認など）
+        return "部屋 %s の接続が終わった  %s・中継 %s" % (room, span(e.get("secs")), size(e.get("bytes_in")))
+    if ev == "limit":
+        return "上限で断った（%s）" % e.get("kind")
+    if ev == "report":
+        row = next((r for r in reversed(index_rows()) if r.get("id") == e.get("id")), None)
+        text = "記録が届いた  %s（%s・%s）" % (e.get("id"), kind_label(row or {"kind": e.get("kind")}), e.get("result"))
+        doc = load_report(row) if row else None
+        for rd in ((doc or {}).get("report") or {}).get("rounds") or []:
+            text += "\n" + "\n".join(round_lines(doc.get("report"), rd, "            "))
+        return text
+    if ev == "start":
+        return "サーバーが起動した（ビルド%s）" % e.get("build")
+    if ev == "admin":
+        return "管理の操作 %s（%s）" % (e.get("action"), e.get("result"))
+    if ev == "info_error":
+        return "お知らせのファイルを読めない: %s" % e.get("error")
+    return None
+
+
+def cmd_live(_args):
+    print("いま起きていることを流します。サーバーは5秒ごとにまとめて書くので、数秒遅れて出ます。Ctrl+C で終わります。\n")
+    known, path, pos, buf = {}, None, 0, ""
+    # 始める前の分は、直近のものだけを先に出す。
+    files = relay_files(1)
+    if files:
+        path = files[-1]
+        size_now = os.path.getsize(path)
+        past = []
+        for e in read_lines(path):
+            text = live_text(e, known)
+            if text:
+                past.append("%s  %s" % (clock(e.get("t", 0)), text))
+        pos = size_now
+        if past:
+            print("── これまでの出来事（直近%d件） ──" % min(len(past), 12))
+            print("\n".join(past[-12:]))
+            print("── ここから、いま起きていること ──", flush=True)
+    while True:
+        files = relay_files(1)
+        if files and files[-1] != path:
+            path, pos, buf = files[-1], 0, ""
+            print("── 記録の日付が替わりました（%s） ──" % os.path.basename(path)[6:16], flush=True)
+        if path:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    f.seek(pos)
+                    buf += f.read()
+                    pos = f.tell()
+            except FileNotFoundError:
+                pass
+            while "\n" in buf:
+                line, buf = buf.split("\n", 1)
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                text = live_text(e, known)
+                if text:
+                    print("%s  %s" % (clock(e.get("t", 0), date=False), text), flush=True)
+        time.sleep(1.0)
+
+
+COMMANDS = {"today": cmd_today, "live": cmd_live, "rooms": cmd_rooms, "list": cmd_list,
+            "show": cmd_show, "problems": cmd_problems}
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    name = args[0] if args else "today"
+    if name not in COMMANDS:
+        sys.exit("その見方はありません。battle-log --help で一覧を出します。")
+    try:
+        os.listdir(DATA)
+    except PermissionError:
+        # 記録のフォルダは専用の利用者のものなので、sudo でやり直す。
+        os.execvp("sudo", ["sudo", sys.executable, os.path.abspath(__file__)] + args)
+    except FileNotFoundError:
+        sys.exit("記録のフォルダがありません: %s" % DATA)
+    try:
+        COMMANDS[name](args[1:])
+    except KeyboardInterrupt:
+        print()
+    except BrokenPipeError:
+        pass
+
+
+if __name__ == "__main__":
+    main()

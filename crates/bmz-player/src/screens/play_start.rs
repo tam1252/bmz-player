@@ -61,6 +61,9 @@ pub enum BattleTargetPlayback {
         packed_seed: Option<i64>,
         seed_scheme: SeedScheme,
     },
+    /// Judgements of a Battle Link opponent, arranged like the player's own chart.
+    /// The arrangement comes from the play's own options, not from the target.
+    Remote,
 }
 
 /// IRランキング行が持つ配置seedの形式。
@@ -105,11 +108,49 @@ pub(crate) struct BattleTargetArrangement {
     pub(crate) s_random_scheme: SRandomScheme,
     pub(crate) s_random_scheme_2p: Option<SRandomScheme>,
     pub(crate) h_random_threshold_ms: Option<u32>,
+    /// The replay mirrored its key lanes after the arrangement (`ReplayFile::side_mirror`).
+    pub(crate) side_mirror: bool,
+}
+
+impl BattleTarget {
+    /// The target of a Battle Link opponent shown on the 2P side.
+    pub fn remote() -> Self {
+        Self {
+            provider: "battle-link".to_string(),
+            score_id: String::new(),
+            player_id: String::new(),
+            player_name: String::new(),
+            rank: 0,
+            ex_score: 0,
+            gauge: None,
+            playback: BattleTargetPlayback::Remote,
+        }
+    }
+
+    pub fn is_remote(&self) -> bool {
+        matches!(self.playback, BattleTargetPlayback::Remote)
+    }
 }
 
 impl BattleTargetPlayback {
     pub(crate) fn arrangement(&self) -> BattleTargetArrangement {
         match self {
+            // Never consulted for the arrangement; behave like an arrangement-less seed target.
+            Self::Remote => BattleTargetArrangement {
+                arrange: ArrangeOption::Normal,
+                arrange_2p: ArrangeOption::Normal,
+                double_option: DoubleOption::Off,
+                arrange_seed: None,
+                arrange_seed_2p: None,
+                packed_seed: None,
+                lr2_seed: None,
+                arrange_pattern: None,
+                legacy_arrange_seed: false,
+                s_random_scheme: SRandomScheme::default(),
+                s_random_scheme_2p: None,
+                h_random_threshold_ms: None,
+                side_mirror: false,
+            },
             Self::Replay(replay) => BattleTargetArrangement {
                 arrange: replay.arrange_option(),
                 arrange_2p: replay.arrange_2p_option(),
@@ -123,6 +164,7 @@ impl BattleTargetPlayback {
                 s_random_scheme: replay.effective_s_random_scheme().unwrap_or_default(),
                 s_random_scheme_2p: replay.effective_s_random_scheme_2p().ok(),
                 h_random_threshold_ms: replay.h_random_threshold_ms,
+                side_mirror: replay.side_mirror,
             },
             Self::Seed { arrange, arrange_2p, double_option, packed_seed, seed_scheme } => {
                 let beatoraja_seed =
@@ -159,6 +201,7 @@ impl BattleTargetPlayback {
                     h_random_threshold_ms: Some(
                         crate::screens::play_session::DEFAULT_H_RANDOM_THRESHOLD_MS,
                     ),
+                    side_mirror: false,
                 }
             }
         }
@@ -202,6 +245,16 @@ pub(crate) fn normalize_battle_replay_for_key_mode(
     }
     replay.events.sort_by_key(bmz_core::replay::ReplayEvent::delivery_time);
     Ok(())
+}
+
+/// The arrangement a Battle Link opponent's chart is built with: its own option, the shared
+/// `arm` seeds and its side mirror (docs/battle.md 17.5, 17.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RemoteOpponentLayout {
+    pub arrange: ArrangeOption,
+    pub mirror: bool,
+    pub seed: i64,
+    pub seed_2p: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -250,6 +303,14 @@ pub struct PlayStartOptions {
     /// LR2 branch seed from a battle target or previously played arrangement.
     pub lr2_seed: Option<u32>,
     pub mirror_lr2_arrangement: bool,
+    /// Battle Link `arm.mirror`: mirror the key lanes left to right once the layout is decided
+    /// (docs/battle.md 17.6).
+    pub side_mirror: bool,
+    /// The side mirror of the play being reused (`reuse_applied_arrangement`): the applied
+    /// option and seeds already carry it, unless it was not reproducible.
+    pub side_mirror_applied: Option<crate::screens::play_session::SideMirror>,
+    /// Battle Link `arm.opponent`: how a remote opponent's chart is built (docs/battle.md 17.6).
+    pub remote_opponent: Option<RemoteOpponentLayout>,
     pub bms_random_choices: Option<Vec<i32>>,
     pub bms_switch_choices: Option<Vec<u64>>,
     pub arrange_pattern: Option<Vec<u8>>,
@@ -313,6 +374,34 @@ impl PreloadedInputPlaySession {
     }
 }
 
+/// The remote opponent plays the player's own chart (same seeds and `#RANDOM` decisions, so its
+/// note ids match the player's). With the opponent's `arm.opponent` it takes the opponent's
+/// own arrangement option and side mirror (docs/battle.md 17.6); without it the arrangement
+/// is the player's own.
+fn remote_battle_opponent_options(start: &PlayStartOptions) -> BattleOpponentOptions {
+    let layout = start.remote_opponent;
+    BattleOpponentOptions {
+        replay_player: None,
+        replay_judge_rate_percent: 100,
+        gauge: None,
+        arrange: layout.map_or(start.arrange, |layout| layout.arrange),
+        arrange_2p: start.arrange_2p,
+        double_option: start.double_option,
+        arrange_seed: layout.map_or(start.arrange_seed, |layout| Some(layout.seed)),
+        arrange_seed_2p: layout.map_or(start.arrange_seed_2p, |layout| Some(layout.seed_2p)),
+        legacy_arrange_seed: start.legacy_arrange_seed,
+        packed_seed: None,
+        lr2_seed: start.lr2_seed,
+        bms_random_choices: start.bms_random_choices.clone(),
+        bms_switch_choices: start.bms_switch_choices.clone(),
+        arrange_pattern: start.arrange_pattern.clone().filter(|_| layout.is_none()),
+        s_random_scheme: start.s_random_scheme,
+        s_random_scheme_2p: start.s_random_scheme_2p,
+        h_random_threshold_ms: start.h_random_threshold_ms,
+        side_mirror: layout.map_or(start.side_mirror, |layout| layout.mirror),
+    }
+}
+
 pub fn play_session_options_from_start(
     app_config: &AppConfig,
     start_options: PlayStartOptions,
@@ -325,7 +414,12 @@ pub fn play_session_options_from_start(
         .gauge
         .map(|gauge| gauge_auto_shift_from_config(gauge, start_options.gauge_auto_shift))
         .unwrap_or_default();
+    let remote_battle_opponent =
+        start_options.battle_target.as_ref().is_some_and(BattleTarget::is_remote);
     let battle_opponent = start_options.battle_target.as_ref().map(|target| {
+        if target.is_remote() {
+            return remote_battle_opponent_options(&start_options);
+        }
         let arrangement = target.playback.arrangement();
         if let BattleTargetPlayback::Seed { packed_seed, seed_scheme, .. } = &target.playback
             && *seed_scheme == SeedScheme::Lr2
@@ -340,7 +434,7 @@ pub fn play_session_options_from_start(
                 replay.bms_random_choices.clone(),
                 replay.bms_switch_choices.clone(),
             ),
-            BattleTargetPlayback::Seed { .. } => (None, None, None),
+            BattleTargetPlayback::Seed { .. } | BattleTargetPlayback::Remote => (None, None, None),
         };
         BattleOpponentOptions {
             replay_player,
@@ -348,7 +442,7 @@ pub fn play_session_options_from_start(
                 BattleTargetPlayback::Replay(replay) => {
                     freq_playback_rate_percent(replay.recorded_freq_semitones())
                 }
-                BattleTargetPlayback::Seed { .. } => 100,
+                BattleTargetPlayback::Seed { .. } | BattleTargetPlayback::Remote => 100,
             },
             gauge: target.gauge,
             arrange: arrangement.arrange,
@@ -365,6 +459,7 @@ pub fn play_session_options_from_start(
             s_random_scheme: arrangement.s_random_scheme,
             s_random_scheme_2p: arrangement.s_random_scheme_2p,
             h_random_threshold_ms: arrangement.h_random_threshold_ms,
+            side_mirror: arrangement.side_mirror,
         }
     });
 
@@ -390,6 +485,7 @@ pub fn play_session_options_from_start(
         assist_runtime: Default::default(),
         replay_player: start_options.replay_player,
         battle_opponent,
+        remote_battle_opponent,
         opponent_chart: None,
         sample_rate: app_config.audio.sample_rate,
         gauge_override,
@@ -418,6 +514,8 @@ pub fn play_session_options_from_start(
         bms_random_seed: start_options.bms_random_seed,
         lr2_seed: start_options.lr2_seed,
         mirror_lr2_arrangement: start_options.mirror_lr2_arrangement,
+        side_mirror: start_options.side_mirror,
+        side_mirror_applied: start_options.side_mirror_applied,
         bms_random_choices: start_options.bms_random_choices,
         bms_switch_choices: start_options.bms_switch_choices,
         arrange_pattern: start_options.arrange_pattern,
@@ -765,6 +863,10 @@ pub fn apply_arrange_override(
     options.bms_switch_choices = Some(arrange.bms_switch_choices.clone());
     options.lr2_seed = arrange.lr2_seed;
     options.mirror_lr2_arrangement = false;
+    // A side mirror is already part of the applied option and seeds, except when it could not
+    // be written back: then the layout is mirrored again after the arrangement.
+    options.side_mirror = false;
+    options.side_mirror_applied = arrange.side_mirror;
     // A partial DP pattern would skip the per-note side. Use the applied seeds
     // for both sides, as for LR2 plays whose layout was converted to side seeds.
     options.arrange_pattern =
@@ -801,6 +903,7 @@ pub fn apply_queued_replay(
     options.bms_switch_choices = replay.replay.bms_switch_choices.clone();
     options.lr2_seed = replay.replay.lr2_seed;
     options.arrange_pattern = replay.replay.lane_shuffle_pattern.clone();
+    options.side_mirror = replay.replay.side_mirror;
     // Play back at the recorded rate, not the player's current FREQ.
     options.freq_semitones = replay.replay.recorded_freq_semitones();
     options.playback_rate_percent = freq_playback_rate_percent(options.freq_semitones);
@@ -844,6 +947,7 @@ mod tests {
             seven_to_nine_pattern: SevenToNinePattern::default(),
             seven_to_nine_type: SevenToNineType::default(),
             seven_to_nine_rule_mode: SevenToNineRuleMode::default(),
+            side_mirror: None,
             freq_semitones: 0,
         };
         apply_arrange_override(&mut options, &arrange);

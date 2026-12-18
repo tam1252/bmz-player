@@ -57,6 +57,10 @@ pub(super) fn graph_value(graph_type: i32, state: &SkinDrawState) -> f32 {
         }
         // BARGRAPH_TARGETSCORERATE_NOW (114): target_ex_score * past_notes / (total_notes^2 * 2)
         114 => {
+            if let Some(projected) = state.projected_target_ex_score {
+                let max = (state.total_notes * 2) as f32;
+                return if max > 0.0 { projected as f32 / max } else { 0.0 };
+            }
             let max = (state.total_notes as f64).powi(2) * 2.0;
             if max > 0.0 {
                 (state.target_ex_score.unwrap_or(0) as f64 * state.past_notes as f64 / max) as f32

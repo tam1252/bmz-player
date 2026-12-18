@@ -47,6 +47,10 @@ impl WinitApp {
             // An explicit CLI chart layout takes priority over profile rival replication.
             return;
         }
+        if self.integrations.battle_link.armed().is_some() {
+            // Battle Link fixes the layout seed for both players, like a CLI seed.
+            return;
+        }
         if options.session_mode.is_practice()
             || options.replay_player.is_some()
             || self.play.active_course.is_some()
@@ -67,8 +71,11 @@ impl WinitApp {
 
         // KEY4 G-BATTLE target is an explicit per-play choice and must win over
         // the persistent rival selected with KEY7.
-        if let Some(arrangement) =
-            options.battle_target.as_ref().map(|target| target.playback.arrangement())
+        if let Some(arrangement) = options
+            .battle_target
+            .as_ref()
+            .filter(|target| !target.is_remote())
+            .map(|target| target.playback.arrangement())
         {
             apply_battle_target_replication(options, &arrangement, replication, key_mode);
             return;
@@ -210,7 +217,7 @@ impl WinitApp {
             chart_metadata
                 .as_ref()
                 .and_then(|chart| self.play_skin_previous_best_ex_score_for_chart(chart, &options)),
-            &self.boot.profile_config.display_name,
+            self.skin_player_name(),
             skin_attempt,
         );
         self.apply_lr2_play_best_clear_load_state(
@@ -598,6 +605,7 @@ impl WinitApp {
         options.rival_name = options
             .battle_target
             .as_ref()
+            .filter(|target| !target.is_remote())
             .map(|target| target.player_name.clone())
             .or_else(|| self.select.select_ir.active_rival_display_name().map(str::to_string));
         if options.resolved_target.is_some() || !options.target.uses_ir_ranking() {
@@ -635,6 +643,19 @@ impl WinitApp {
         options: &mut PlayStartOptions,
     ) {
         let source_key_mode = self.key_mode_for_chart(chart_id);
+        // Battle Link: this one play shows the opponent on the 2P side. Must run before the
+        // conversion below is forced off by the G-BATTLE session mode it sets.
+        crate::battle_link::apply_remote_opponent(
+            options,
+            &crate::battle_link::RemoteOpponentContext {
+                // The opponent is not shown on the 2P side in an arena (docs/battle-arena.md 2).
+                armed: self.integrations.battle_link.armed().is_some()
+                    && self.integrations.battle_link.arena().is_none(),
+                enabled: self.boot.app_config.battle_link_opponent_side,
+                in_course: self.play.active_course.is_some(),
+                source_key_mode,
+            },
+        );
         options.key_mode_conversion = key_mode_conversion_for_replay_playback(
             options.key_mode_conversion,
             options.seven_to_nine_rule_mode,
@@ -940,6 +961,7 @@ fn apply_battle_target_replication(
     }
     if copied_chart || options.lr2_seed.is_some() {
         options.arrange_pattern = arrangement.arrange_pattern.clone();
+        options.side_mirror = arrangement.side_mirror;
         options.legacy_arrange_seed = arrangement.legacy_arrange_seed;
         options.s_random_scheme = arrangement.s_random_scheme;
         options.s_random_scheme_2p = arrangement.s_random_scheme_2p;
@@ -1153,6 +1175,7 @@ mod rival_replication_tests {
             s_random_scheme: SRandomScheme::Lm120HzV1,
             s_random_scheme_2p: None,
             h_random_threshold_ms: None,
+            side_mirror: false,
         }
     }
 

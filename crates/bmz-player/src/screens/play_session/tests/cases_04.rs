@@ -1076,6 +1076,7 @@ fn normal_session_battle_target_preloads_an_expanded_opponent_chart() {
             s_random_scheme: SRandomScheme::default(),
             s_random_scheme_2p: None,
             h_random_threshold_ms: None,
+            side_mirror: false,
         }),
         ..PlaySessionOptions::default()
     };
@@ -1188,6 +1189,7 @@ fn g_battle_target_replay_judges_its_chart_but_displays_primary_arrangement() {
             s_random_scheme: SRandomScheme::default(),
             s_random_scheme_2p: None,
             h_random_threshold_ms: None,
+            side_mirror: false,
         }),
         ..PlaySessionOptions::default()
     };

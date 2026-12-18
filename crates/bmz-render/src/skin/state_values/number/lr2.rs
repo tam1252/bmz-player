@@ -140,7 +140,7 @@ fn lr2_target_ghost_ex(state: &SkinDrawState) -> Option<i64> {
     if state.result_failed.is_some() {
         return state.target_ex_score.map(i64::from);
     }
-    state.target_ex_score.map(|target| i64::from(projected_score_at_progress(target, state)))
+    state.target_ex_score.map(|target| i64::from(projected_target_score_at_progress(target, state)))
 }
 
 /// EX of LR2's 2P player: the battle opponent, or the target ghost in single play.

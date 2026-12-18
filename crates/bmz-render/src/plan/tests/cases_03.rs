@@ -27,7 +27,7 @@ fn lr2_battle_state_projects_live_opponent_without_a_target_score() {
         gauge_type: 3,
         target_ex_score: None,
         autoplay: true,
-        opponent: Some(crate::snapshot::OpponentRenderSnapshot {
+        opponent: Some(Box::new(crate::snapshot::OpponentRenderSnapshot {
             ex_score: 789,
             combo: 23,
             max_combo: 41,
@@ -44,7 +44,7 @@ fn lr2_battle_state_projects_live_opponent_without_a_target_score() {
             gauge: 38.0,
             gauge_type: 1,
             ..Default::default()
-        }),
+        })),
         ..Default::default()
     };
     let state = crate::plan::play::build_play_skin_state(&snapshot, &skin, 100_000);

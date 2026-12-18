@@ -332,6 +332,7 @@ pub fn sample_result_scene() -> AppSceneSnapshot {
         course_titles: Default::default(),
         course_levels: [None; 10],
         battle_opponent: None,
+        arena: None,
         course_result: Default::default(),
         graph: std::sync::Arc::new(crate::snapshot::ResultGraphSnapshot::default()),
         overlay: OverlaySnapshot::default(),

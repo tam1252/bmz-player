@@ -140,6 +140,19 @@ pub(in crate::skin) fn test_skin_op(
             score_grade_facts(state).is_some_and(|facts| facts.nearest_tie)
         }
         SKIN_OPTION_BMZ_SCORE_GRADE_AVAILABLE => score_grade_facts(state).is_some(),
+        SKIN_OPTION_BMZ_ARENA => state.arena.is_some(),
+        SKIN_OPTION_BMZ_ARENA_SELF_FIRST => {
+            state.arena.as_ref().is_some_and(|arena| arena.self_rank == 1)
+        }
+        // Result only: Play never has settled results.
+        SKIN_OPTION_BMZ_ARENA_RESULT_FINAL => {
+            state.result_failed.is_some()
+                && state.arena.as_ref().is_some_and(|arena| arena.result_final)
+        }
+        SKIN_OPTION_BMZ_OPPONENT_PRESENT => state.lr2_opponent.is_some(),
+        SKIN_OPTION_BMZ_OPPONENT_ALL_NOTES_PROCESSED => {
+            state.lr2_opponent.as_ref().is_some_and(|opponent| opponent.all_notes_processed)
+        }
         SKIN_OPTION_BMZ_FIRST_PLAY => {
             if state.result_failed.is_some() {
                 state.previous_best_ex_score.is_none()

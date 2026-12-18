@@ -23,6 +23,7 @@ pub mod app;
 pub mod archive_resources;
 pub mod assist;
 pub mod audio;
+pub mod battle_link;
 pub mod bootstrap;
 pub mod chart_asset;
 pub mod chart_preview;

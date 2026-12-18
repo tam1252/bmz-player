@@ -373,7 +373,7 @@ impl WinitApp {
         let Some(requested) = toggled_result_panel(
             self.result.result_panel,
             result_panel_supported(document),
-            self.result.result_ir.is_some(),
+            self.result.result_ir.is_some() || self.integrations.battle_link.arena().is_some(),
         ) else {
             return false;
         };
@@ -388,7 +388,8 @@ impl WinitApp {
             self.result.result_panel,
             requested,
             result_panel_supported(document),
-            self.result.result_ir.is_some(),
+            // The IR panel shows the arena standings even without a configured IR.
+            self.result.result_ir.is_some() || self.integrations.battle_link.arena().is_some(),
         ) else {
             return false;
         };
@@ -405,6 +406,10 @@ impl WinitApp {
         &mut self,
         tab: crate::screens::result_ir::ResultRankingTab,
     ) -> bool {
+        // The IR panel of an arena Result shows the match, which has no scope to switch.
+        if self.integrations.battle_link.arena().is_some() {
+            return false;
+        }
         let Some(document) = self.renderer.result_skin_document() else {
             return false;
         };

@@ -41,7 +41,7 @@ impl WinitApp {
             self.boot.profile_config.play.auto_play,
             play_skin_key_mode,
             self.play_skin_previous_best_ex_score(chart_id, &options),
-            &self.boot.profile_config.display_name,
+            self.skin_player_name(),
             skin_attempt,
         );
         self.apply_lr2_play_best_clear_load_state(

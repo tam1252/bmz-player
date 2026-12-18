@@ -85,7 +85,8 @@ pub struct ResultSummary {
     pub difficulty_name: String,
     pub play_level: String,
     /// The battle opponent's final score (AUTO BATTLE / G-BATTLE), shown as LR2's 2P.
-    pub battle_opponent: Option<bmz_render::snapshot::OpponentRenderSnapshot>,
+    /// Boxed: `WinitApp` must stay below the stack-size bound.
+    pub battle_opponent: Option<Box<bmz_render::snapshot::OpponentRenderSnapshot>>,
     pub graph: Arc<ResultGraphSnapshot>,
 }
 

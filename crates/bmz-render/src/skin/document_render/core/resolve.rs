@@ -138,6 +138,27 @@ macro_rules! skin_document_render_core_resolve_methods {
                         state,
                     ));
                 }
+                if let Some(arena_graph) = indexed_destination_object(
+                    &self.arena_graph,
+                    objects.map(|o| o.arena_graph),
+                    |item| item.id == destination.id,
+                ) {
+                    return Some(graph::arena_graph_items(
+                        self,
+                        arena_graph,
+                        destination,
+                        frame,
+                        state,
+                        sources,
+                    ));
+                }
+                if let Some(arena_list) = indexed_destination_object(
+                    &self.arena_list,
+                    objects.map(|o| o.arena_list),
+                    |item| item.id == destination.id,
+                ) {
+                    return Some(graph::arena_list_items(self, arena_list, frame, state));
+                }
                 if let Some(visualizer) = indexed_destination_object(
                     &self.qwilight_visualizer,
                     objects.map(|o| o.qwilight_visualizer),

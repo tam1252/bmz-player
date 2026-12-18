@@ -207,6 +207,7 @@ fn build_render_snapshot_reports_independent_opponent_skin_timers() {
                 s_random_scheme: SRandomScheme::default(),
                 s_random_scheme_2p: None,
                 h_random_threshold_ms: None,
+                side_mirror: false,
             }),
             opponent_chart: Some(Arc::new(chart())),
             ..PlaySessionOptions::default()

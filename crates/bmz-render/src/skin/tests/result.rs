@@ -12,3 +12,7 @@ mod cases_04;
 mod lr2;
 #[path = "result/lr2_compat.rs"]
 mod lr2_compat;
+#[path = "result/rival_battle.rs"]
+mod rival_battle;
+#[path = "result/rival_battle_values.rs"]
+mod rival_battle_values;

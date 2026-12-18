@@ -1,0 +1,68 @@
+[Unit]
+Description=BMZ Battle public relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bmzrelay
+Group=bmzrelay
+# 合言葉（BMZ_BATTLE_ADMIN_TOKEN=...）。所有者 root、権限 600 にしておく。
+EnvironmentFile=/etc/bmz-battle/env
+# 上限は Raspberry Pi 3 と家庭の回線に合わせた値（docs/battle-public-relay.md 17.3）。
+#   --max-conns 300             同時の接続
+#   --max-rooms 100             同時の部屋
+#   --max-out-kib-per-sec 1024  サーバー全体で配る量（毎秒 1024 KiB、約8メガビット）。上りの速さの半分ほどが目安
+#   --admin-local-only          Cloudflare を通った要求の /admin を 404 にする（取り込みは SSH の転送を通す）
+ExecStart=/usr/local/bin/bmz-battle relay --public --bind 127.0.0.1:8080 --data-dir /var/lib/bmz-battle --client-ip-header CF-Connecting-IP --info-file /etc/bmz-battle/info.json --max-conns 300 --max-rooms 100 --max-out-kib-per-sec 1024 --admin-local-only
+Restart=always
+RestartSec=3
+# journal には info 以上だけを出す（運用の記録は別のファイルに書く）。
+Environment=RUST_LOG=info
+# 書ける場所を保存先だけにする。
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/bmz-battle
+
+# 以下は docs/battle-public-relay.md 17.5 の守りの設定。
+# 通信の相手を自分自身（127.0.0.1 と ::1）だけにする。中継は外へ接続しない。
+# 効かない環境（cgroup v2 や BPF が使えない）では、防火壁で同じ規則を書く。
+IPAddressDeny=any
+IPAddressAllow=localhost
+# 使える通信の種類を絞る。
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# 特別な権限を何も持たせない（空にする）。
+CapabilityBoundingSet=
+AmbientCapabilities=
+# システムの設定や、ほかのプロセスに触れなくする。
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+# 乗っ取りに使われやすい機能を止める。
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# 使えるシステムの呼び出しを絞る。違反すると SIGSYS で止まる（journal に status=31/SYS）。
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+# 絞った呼び出しを使ったとき、プロセスを止めずに「許可されていない」というエラーを返す。
+SystemCallErrorNumber=EPERM
+# 作るファイルを、ほかの利用者から読めなくする。
+UMask=0077
+# メモリ、プロセス数、開けるファイル数の上限。超えたら止まり、Restart=always で起動し直す。
+MemoryMax=384M
+TasksMax=256
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

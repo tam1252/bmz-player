@@ -85,10 +85,13 @@ impl WinitApp {
             PlayEndingCompletion::Result => {}
         }
         self.publish_helper_play_end(false);
+        self.publish_battle_link_play_end("finished");
         let Some(mut started) = self.play.active_play.take() else {
             return;
         };
-        let finished = match ending.finished.take() {
+        // The latest values of a remote opponent, as late as possible before the Result.
+        let late_battle_opponent = started.running.gameplay.result_battle_opponent();
+        let mut finished = match ending.finished.take() {
             Some(finished) => finished,
             None if started.running.finished.is_some() => {
                 started.running.finished.clone().expect("checked above")
@@ -196,6 +199,7 @@ impl WinitApp {
         self.audio.draining_audio = Some(audio);
         self.refresh_player_stats_snapshot();
         self.publish_helper_result(&finished, score_save_disabled);
+        self.publish_battle_link_result(&finished);
         if self.play.active_course.is_some() {
             if let Some(chart_id) = self.play.last_started_chart_id {
                 self.prepare_terminal_course_finish(chart_id, &finished);
@@ -203,6 +207,10 @@ impl WinitApp {
             self.advance_course_after_finish(finished);
             return;
         }
+        if late_battle_opponent.is_some() && finished.summary.battle_opponent.is_some() {
+            finished.summary.battle_opponent = late_battle_opponent.map(Box::new);
+        }
+        self.apply_battle_link_opponent_to_result(&mut finished);
         if finished.stored.slot_paths.iter().any(Option::is_some) {
             self.notify_obs_save_recording(crate::obs::ObsRecordingSaveReason::OnReplay);
         }

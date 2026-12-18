@@ -199,6 +199,7 @@ mod app_support;
 mod startup_diagnostics;
 use startup_diagnostics::StartupPhase;
 mod background_jobs;
+mod battle_link;
 mod bga_runtime;
 mod chart_assets;
 mod config_saver;

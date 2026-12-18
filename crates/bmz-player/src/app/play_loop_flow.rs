@@ -58,8 +58,12 @@ impl WinitApp {
             return;
         };
 
-        let advance_outcome =
+        let mut advance_outcome =
             consume_running_play_snapshot(&mut active_play.running, play_elapsed_time);
+        if let Ok(frame) = &mut advance_outcome {
+            self.integrations.battle_link.observe_play_frame(&mut frame.render_snapshot);
+            self.integrations.battle_link.deliver_remote_events(&mut active_play.running.gameplay);
+        }
         match advance_outcome {
             Ok(frame)
                 if !matches!(
@@ -367,17 +371,26 @@ impl WinitApp {
         let shows_ready_presentation = self.play.play_entry_presentation.shows_ready_presentation();
         let seamless_play_entry = !shows_ready_presentation;
         let now = Instant::now();
+        // `release_start` (docs/battle.md 14.2): START / SELECT no longer hold READY back.
+        let control_holds_apply = !self.integrations.battle_link.start_hold_forces_ready();
         if shows_ready_presentation && self.play.play_ready_sound_started_at.is_none() {
             self.sync_play_control_holds_from_pressed_controls();
-            if play_ready_blocked_by_control_holds(self.play.play_e1_held, self.play.play_e2_held) {
+            if control_holds_apply
+                && play_ready_blocked_by_control_holds(
+                    self.play.play_e1_held,
+                    self.play.play_e2_held,
+                )
+            {
                 self.play.play_ready_last_control_hold_at = Some(now);
                 self.update_pending_play_snapshot_timers();
                 return;
             }
-            if play_ready_blocked_by_recent_control_hold(
-                self.play.play_ready_last_control_hold_at,
-                now,
-            ) {
+            if control_holds_apply
+                && play_ready_blocked_by_recent_control_hold(
+                    self.play.play_ready_last_control_hold_at,
+                    now,
+                )
+            {
                 self.update_pending_play_snapshot_timers();
                 return;
             }
@@ -408,6 +421,11 @@ impl WinitApp {
                     return;
                 }
             }
+            // Every other gate has passed: a held Battle Link start waits here (docs/battle.md 14.2).
+            if !self.integrations.battle_link.ready_gate_open(Instant::now()) {
+                self.update_pending_play_snapshot_timers();
+                return;
+            }
             self.draw_play_presentation(true);
             let now = Instant::now();
             let cycle_us = if shows_ready_presentation {
@@ -415,7 +433,11 @@ impl WinitApp {
             } else {
                 0
             };
-            let skin_us = -self.play_skin_playstart_offset().0;
+            // A released Battle Link start uses `lead_ms` instead of the skin's PLAYSTART, and
+            // ignores the READY animation's cycle so both players reach chart time 0 together.
+            let lead_override_us = self.integrations.battle_link.start_hold_lead_us();
+            let skin_us = lead_override_us.unwrap_or(-self.play_skin_playstart_offset().0);
+            let cycle_us = if lead_override_us.is_some() { 0 } else { cycle_us };
             let wait_us = crate::play_presentation::ready_wait_us(skin_us, cycle_us);
             // An explicit Viewer position starts immediately at that position;
             // unlike normal/Practice playback it has no built-in READY countdown.
@@ -445,11 +467,12 @@ impl WinitApp {
         }) {
             return;
         }
-        let chart_zero_time = self
-            .play
-            .practice_chart_zero_time
-            .take()
-            .unwrap_or_else(|| self.play_skin_playstart_offset());
+        // Chart time 0 is the moment `release_start` was received plus `lead_ms` (docs/battle.md
+        // 21.2): the time the window thread took to get here is taken off the lead.
+        let lead_override_us = self.integrations.battle_link.start_hold_lead_us_at(Instant::now());
+        let chart_zero_time = self.play.practice_chart_zero_time.take().unwrap_or_else(|| {
+            lead_override_us.map_or_else(|| self.play_skin_playstart_offset(), |us| TimeUs(-us))
+        });
         let play_elapsed_time = self.play_elapsed_time();
         let Some(active_play) = &mut self.play.active_play else {
             return;
@@ -471,6 +494,7 @@ impl WinitApp {
         } else {
             active_play.running.start(chart_zero_time)
         };
+        self.integrations.battle_link.finish_start_hold();
         if let Err(error) = start_result {
             tracing::error!(%error, "failed to start preloaded play audio");
             self.abort_pending_play_start();
@@ -542,6 +566,8 @@ impl WinitApp {
         let applied_arrange =
             chart_id.and_then(|chart_id| self.play_preload_applied_arrange(chart_id));
         if let Some(snapshot) = &mut self.play.last_play_snapshot {
+            // The arena graph is there from the READY phase on, with everyone at 0.
+            self.integrations.battle_link.apply_arena(snapshot);
             snapshot.play_elapsed_time = play_elapsed_time;
             snapshot.ready_elapsed_time = ready_elapsed_time;
             snapshot.seamless_play_entry = seamless_play_entry;
@@ -651,6 +677,7 @@ impl WinitApp {
             return;
         };
         snapshot.play_elapsed_time = play_elapsed_time;
+        self.integrations.battle_link.apply_arena(snapshot);
         crate::screens::play_snapshot::refresh_play_skin_visuals_with_input_elapsed(
             snapshot,
             active_play.running.gameplay.prepared_session().expect("pre-READY session"),
@@ -1241,6 +1268,9 @@ impl WinitApp {
         );
 
         let mut snapshot = refresh_play_ending_snapshot(&mut active_play.running, timers);
+        self.integrations.battle_link.observe_play_ending(&mut snapshot);
+        // The remote opponent keeps sending until the Result is entered (docs/battle.md 13.5).
+        self.integrations.battle_link.deliver_remote_events(&mut active_play.running.gameplay);
         crate::video_bga::resolve_snapshot_textures(&mut snapshot, &active_play.running.bga_frames);
         crate::animated_bga::apply_channel_textures(&mut snapshot, &channel_textures);
         snapshot.seamless_play_entry = seamless_play_entry;

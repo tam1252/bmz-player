@@ -205,6 +205,8 @@ mod cases_05;
 mod input_offset;
 #[path = "tests/missed_notes.rs"]
 mod missed_notes;
+#[path = "tests/opponent_result_acceptance.rs"]
+mod opponent_result_acceptance;
 #[path = "tests/performance.rs"]
 mod performance;
 #[path = "tests/scroll_bounds.rs"]

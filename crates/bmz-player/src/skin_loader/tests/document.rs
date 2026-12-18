@@ -390,3 +390,28 @@ fn apply_skin_from_config_rejects_toml_skin_directory() {
 
     assert!(error.contains("BMZ TOML skin directories are no longer supported"), "{error}");
 }
+
+/// docs/battle-arena.md 4.1 / 4.4: arena の `nameFont` / `scoreFont` は、Renderer へ登録される
+/// `{namespace}:{id}` の形で参照する。namespace が無いと引けず、同梱フォントで描かれていた。
+#[test]
+fn arena_font_ids_are_qualified_like_the_installed_skin_fonts() {
+    use crate::skin_loader::decode::namespace_skin_font_ids;
+    let mut document: SkinDocument = serde_json::from_str(
+        r#"{
+            "type": 0,
+            "font": [{"id": 5, "path": "f.fnt"}],
+            "arenaGraph": [{"id": "g", "nameFont": 5}, {"id": "g2"}],
+            "arenaList": [{"id": "l", "nameFont": 5, "scoreFont": 0}, {"id": "l2"}]
+        }"#,
+    )
+    .expect("document");
+    namespace_skin_font_ids(&mut document, SkinKind::Play.font_namespace());
+    let ns = SkinKind::Play.font_namespace();
+    assert_eq!(document.font[0].id, "5");
+    assert_eq!(document.arena_graph[0].name_font, format!("{ns}:5"));
+    assert_eq!(document.arena_graph[1].name_font, "");
+    assert_eq!(document.arena_list[0].name_font, format!("{ns}:5"));
+    assert_eq!(document.arena_list[0].score_font, format!("{ns}:0"));
+    assert_eq!(document.arena_list[1].name_font, "");
+    assert_eq!(document.arena_list[1].score_font, "");
+}

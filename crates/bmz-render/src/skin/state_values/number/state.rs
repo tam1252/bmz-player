@@ -205,6 +205,18 @@ pub(in crate::skin) fn skin_state_number(ref_id: i32, state: &SkinDrawState) -> 
             })
         }
         SKIN_REF_BMZ_LR2_GAUGE_2P => state.opponent_gauge.map(|gauge| gauge.floor() as i64),
+        SKIN_REF_BMZ_OPPONENT_FAST..=SKIN_REF_BMZ_OPPONENT_GAUGE_VALUE => {
+            opponent_extension_number(ref_id, state)
+        }
+        SKIN_REF_BMZ_ARENA_PLAYER_COUNT => {
+            state.arena.as_ref().map(|arena| arena.players.len() as i64)
+        }
+        SKIN_REF_BMZ_ARENA_SELF_RANK => {
+            state.arena.as_ref().map(|arena| i64::from(arena.self_rank))
+        }
+        SKIN_REF_BMZ_ARENA_SELF_SEAT => {
+            state.arena.as_ref().map(|arena| i64::from(arena.self_seat))
+        }
         SKIN_REF_BMZ_LR2_HISPEED => Some(displayed_hispeed_hundredths(state)),
         407 => Some(gauge_after_dot(state.gauge) as i64),
         163 => Some((state.timeleft_ms / 60_000) as i64),
@@ -493,7 +505,7 @@ pub(in crate::skin) fn skin_state_number(ref_id: i32, state: &SkinDrawState) -> 
         }
         // NUMBER_DIFF_EXSCORE / NUMBER_DIFF_EXSCORE2 / NUMBER_DIFF_TARGETSCORE.
         108 | 128 | 153 => state.target_ex_score.map(|target| {
-            state.ex_score as i64 - projected_score_at_progress(target, state) as i64
+            state.ex_score as i64 - projected_target_score_at_progress(target, state) as i64
         }),
         // NUMBER_TARGET_MAXCOMBO=173 is the old/my-best score on Result.
         173 if state.result_failed.is_some() => {
@@ -544,6 +556,29 @@ pub(in crate::skin) fn skin_state_number(ref_id: i32, state: &SkinDrawState) -> 
 }
 
 /// skinに表示するHS値。Classic + HS-FIXではBPM150基準の値になる。
+/// docs/battle.md 13.5: the battle opponent's values, in the units of the player refs they mirror.
+fn opponent_extension_number(ref_id: i32, state: &SkinDrawState) -> Option<i64> {
+    let opponent = state.lr2_opponent.as_ref()?;
+    match ref_id {
+        SKIN_REF_BMZ_OPPONENT_FAST => Some(i64::from(opponent.fast_slow_counts.fast_total())),
+        SKIN_REF_BMZ_OPPONENT_SLOW => Some(i64::from(opponent.fast_slow_counts.slow_total())),
+        SKIN_REF_BMZ_OPPONENT_TIMING_AVG => opponent.timing_average_ms.map(|value| value as i64),
+        SKIN_REF_BMZ_OPPONENT_TIMING_AVG_FRACTION => {
+            opponent.timing_average_ms.map(timing_afterdot)
+        }
+        SKIN_REF_BMZ_OPPONENT_TIMING_STDDEV => opponent.timing_stddev_ms.map(|value| value as i64),
+        SKIN_REF_BMZ_OPPONENT_TIMING_STDDEV_FRACTION => {
+            opponent.timing_stddev_ms.map(|value| ((value.abs() * 100.0) as i64) % 100)
+        }
+        SKIN_REF_BMZ_OPPONENT_COMBO_BREAK => Some(i64::from(opponent.combo_break)),
+        SKIN_REF_BMZ_OPPONENT_EMPTY_POOR => Some(i64::from(opponent.judge_counts.empty_poor)),
+        SKIN_REF_BMZ_OPPONENT_CLEAR_LAMP => Some(i64::from(opponent.clear_lamp)),
+        SKIN_REF_BMZ_OPPONENT_GAUGE_TYPE => Some(i64::from(opponent.gauge_type)),
+        SKIN_REF_BMZ_OPPONENT_GAUGE_VALUE => Some(opponent.gauge.floor() as i64),
+        _ => None,
+    }
+}
+
 fn displayed_hispeed(state: &SkinDrawState) -> f32 {
     state.hispeed_display.unwrap_or(state.hispeed)
 }

@@ -280,6 +280,7 @@ pub fn build_game_session_with_input_backend(
     let session_mode = options.session_mode;
     let battle_opponent_options = options.battle_opponent.clone();
     let battle_opponent_chart = options.opponent_chart.clone();
+    let remote_battle_opponent = options.remote_battle_opponent;
     let chart_key_mode = chart.metadata.key_mode;
     let play_config_key_mode = play_config_key_mode(chart_key_mode, &options);
     let battle_presentation = (session_mode.is_battle() || battle_opponent_options.is_some())
@@ -575,7 +576,10 @@ pub fn build_game_session_with_input_backend(
                     judge.window_rates = opponent_rates;
                     judge
                 },
-                gauge: GaugeState::new_with_property_and_rule_mode_and_keymode(
+                gauge: opponent_gauge_state(
+                    // A remote opponent's local gauge follows the player's GAS settings
+                    // (docs/battle.md 13.1); replay and seed opponents keep a fixed gauge.
+                    remote_battle_opponent.then_some((gauge_auto_shift, bottom_shiftable_gauge)),
                     gauge_type,
                     gauge_total,
                     scored_total_notes,
@@ -589,10 +593,13 @@ pub fn build_game_session_with_input_backend(
                 base_judge_windows,
                 rule_mode,
                 score: ScoreState::for_rule_mode(key_mode, rule_mode),
-                autoplay: opponent.replay_player.is_none().then(AutoplayController::default),
+                autoplay: (opponent.replay_player.is_none() && !remote_battle_opponent)
+                    .then(AutoplayController::default),
                 replay_player: opponent.replay_player,
                 replay_judge_rate_percent: opponent.replay_judge_rate_percent,
-                display_uses_primary_arrangement: session_mode == SessionMode::GBattle,
+                // A remote opponent is drawn from its own chart and judged state.
+                display_uses_primary_arrangement: session_mode == SessionMode::GBattle
+                    && !remote_battle_opponent,
                 publish_display_judgements: session_mode.uses_battle_skin(),
                 gauge_increase_started_at: None,
                 gauge_max_started_at: None,
@@ -657,6 +664,7 @@ pub fn build_game_session_with_input_backend(
         opponent: bmz_gameplay::session::OpponentRuntime {
             score: opponent_score,
             gauge: opponent_gauge,
+            remote: (remote_battle_opponent && battle_opponent.is_some()).then(Default::default),
             independent: battle_opponent,
             ..Default::default()
         },
@@ -781,6 +789,42 @@ impl InitialLaneSpeedOptions {
             session_mode: options.session_mode,
             playback_rate_percent: options.playback_rate_percent,
         }
+    }
+}
+
+/// The opponent's locally computed gauge. `gas` is the player's GAS mode and bottom
+/// shiftable gauge for a remote opponent, `None` for a fixed (replay / seed) gauge.
+pub(crate) fn opponent_gauge_state(
+    gas: Option<(GaugeAutoShiftMode, bmz_core::clear::GaugeType)>,
+    gauge_type: bmz_core::clear::GaugeType,
+    total: f64,
+    total_notes: u32,
+    property: GaugeProperty,
+    rule_mode: RuleMode,
+    key_mode: KeyMode,
+) -> GaugeState {
+    match gas.filter(|(mode, _)| *mode != GaugeAutoShiftMode::Off) {
+        Some((mode, bottom)) => {
+            let mut gauge = GaugeState::new_with_auto_shift_property_and_rule_mode_and_keymode(
+                gauge_type,
+                mode,
+                total,
+                total_notes,
+                property,
+                rule_mode,
+                key_mode,
+            );
+            gauge.set_bottom_shiftable_gauge(bottom);
+            gauge
+        }
+        None => GaugeState::new_with_property_and_rule_mode_and_keymode(
+            gauge_type,
+            total,
+            total_notes,
+            property,
+            rule_mode,
+            key_mode,
+        ),
     }
 }
 

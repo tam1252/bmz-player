@@ -8,6 +8,8 @@ pub(in crate::skin) struct DestinationObjectIndices {
     pub(in crate::skin) lr2_charts: Option<usize>,
     pub(in crate::skin) judge: Option<usize>,
     pub(in crate::skin) panel: Option<usize>,
+    pub(in crate::skin) arena_graph: Option<usize>,
+    pub(in crate::skin) arena_list: Option<usize>,
     pub(in crate::skin) hiterror_visualizer: Option<usize>,
     pub(in crate::skin) qwilight_visualizer: Option<usize>,
     pub(in crate::skin) timingvisualizer: Option<usize>,
@@ -31,6 +33,8 @@ impl DestinationObjectIndices {
             lr2_charts: document.lr2_charts.iter().position(|item| item.id == destination.id),
             judge: document.judge.iter().position(|item| item.id == destination.id),
             panel: document.panel.iter().position(|item| item.id == destination.id),
+            arena_graph: document.arena_graph.iter().position(|item| item.id == destination.id),
+            arena_list: document.arena_list.iter().position(|item| item.id == destination.id),
             hiterror_visualizer: document
                 .hiterror_visualizer
                 .iter()

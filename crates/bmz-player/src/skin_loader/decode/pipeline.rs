@@ -204,27 +204,7 @@ pub(crate) fn decode_beatoraja_skin_request_cancellable(
     // play / select / result で同じ "0" 等が衝突する。namespace を付与して隔離する。
     // text 定義の font 参照側も同じ namespace を付ける。
     let font_namespace = kind.font_namespace();
-    for text in &mut document.text {
-        if !text.font.is_empty() {
-            text.font = format!("{}:{}", font_namespace, text.font);
-        }
-    }
-    for graph in &mut document.graph {
-        if let Some(labels) = &mut graph.labels
-            && !labels.font.is_empty()
-        {
-            labels.font = format!("{}:{}", font_namespace, labels.font);
-        }
-    }
-    if let Some(songlist) = &mut document.songlist {
-        for field in songlist.all_score_fields_mut() {
-            if let bmz_render::skin::SongListFieldRender::Text { text, .. } = &mut field.render
-                && !text.font.is_empty()
-            {
-                text.font = format!("{}:{}", font_namespace, text.font);
-            }
-        }
-    }
+    namespace_skin_font_ids(&mut document, font_namespace);
     let skin_root = skin_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf();
     tracing::debug!(?kind, "skin decode character preparation begin");
     prepare_pm_chara(&mut document, &path_context, &resolved_files);
@@ -390,4 +370,38 @@ pub(crate) fn decode_beatoraja_skin_request_cancellable(
         audio_assets,
         stats,
     })
+}
+
+/// 文字を描く定義が持つスキンフォント参照に scene の namespace を付ける。
+/// Renderer へは `{namespace}:{id}` で登録するので、参照側（`text`、リストの文字、
+/// arenaGraph / arenaList の `nameFont` / `scoreFont`）も同じ形にしないと引けず、
+/// 同梱フォントで描かれてしまう。
+pub(crate) fn namespace_skin_font_ids(document: &mut SkinDocument, font_namespace: &str) {
+    let qualify = |font: &mut String| {
+        if !font.is_empty() {
+            *font = format!("{font_namespace}:{font}");
+        }
+    };
+    for text in &mut document.text {
+        qualify(&mut text.font);
+    }
+    for graph in &mut document.graph {
+        if let Some(labels) = &mut graph.labels {
+            qualify(&mut labels.font);
+        }
+    }
+    if let Some(songlist) = &mut document.songlist {
+        for field in songlist.all_score_fields_mut() {
+            if let bmz_render::skin::SongListFieldRender::Text { text, .. } = &mut field.render {
+                qualify(&mut text.font);
+            }
+        }
+    }
+    for graph in &mut document.arena_graph {
+        qualify(&mut graph.name_font);
+    }
+    for list in &mut document.arena_list {
+        qualify(&mut list.name_font);
+        qualify(&mut list.score_font);
+    }
 }

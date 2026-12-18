@@ -235,6 +235,7 @@ pub(super) fn play_skin_video_draw_state(
         best_ex_score: snapshot.best_ex_score,
         projected_best_ex_score: snapshot.projected_best_ex_score,
         target_ex_score: snapshot.target_ex_score,
+        projected_target_ex_score: snapshot.projected_target_ex_score,
         judge_timing_offset_ms: snapshot.judge_timing_offset_ms,
         judge_timing_auto_adjust: snapshot.judge_timing_auto_adjust,
         main_bpm: snapshot.main_bpm,

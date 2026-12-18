@@ -377,10 +377,20 @@ mod judgement_display_time;
 mod kaleid_tests;
 #[path = "tests/long_end.rs"]
 mod long_end_tests;
+#[path = "tests/opponent_result_acceptance.rs"]
+mod opponent_result_acceptance;
 #[path = "tests/optional_play_behaviors.rs"]
 mod optional_play_behaviors;
 #[path = "tests/performance.rs"]
 mod performance;
+#[path = "tests/remote_gauge.rs"]
+mod remote_gauge;
+#[path = "tests/remote_gauge_acceptance.rs"]
+mod remote_gauge_acceptance;
+#[path = "tests/remote_opponent.rs"]
+mod remote_opponent;
+#[path = "tests/remote_opponent_acceptance.rs"]
+mod remote_opponent_acceptance;
 #[path = "tests/replay_speed.rs"]
 mod replay_speed;
 #[path = "tests/result_settlement.rs"]

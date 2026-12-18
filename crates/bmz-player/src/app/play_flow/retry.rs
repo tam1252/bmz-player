@@ -84,7 +84,11 @@ impl WinitApp {
             options.seven_to_nine_type = applied.seven_to_nine_type;
             options.seven_to_nine_rule_mode = applied.seven_to_nine_rule_mode;
             options.score_save_disabled |= applied.score_persistence_disabled();
-            options.arrange = applied.arrange;
+            // A Battle Link side mirror rewrites the applied option; the next play mirrors
+            // the chosen one again.
+            if !options.side_mirror {
+                options.arrange = applied.arrange;
+            }
             options.arrange_pattern = None;
         }
         options
@@ -104,7 +108,9 @@ impl WinitApp {
             options.seven_to_nine_type = applied.seven_to_nine_type;
             options.seven_to_nine_rule_mode = applied.seven_to_nine_rule_mode;
             options.score_save_disabled |= applied.score_persistence_disabled();
-            options.arrange = applied.arrange;
+            if !options.side_mirror {
+                options.arrange = applied.arrange;
+            }
             options.arrange_2p = applied.arrange_2p;
             options.double_option = applied.double_option;
             options.arrange_pattern = None;
@@ -315,6 +321,7 @@ impl WinitApp {
         }
         let media = self.take_play_media_cache_from_active(chart_id, mode);
         self.publish_helper_play_end(true);
+        self.publish_battle_link_play_end("quick_retry");
         tracing::info!(chart_id, ?mode, "quick retrying chart");
         self.notify_obs_retry_play();
         self.save_configs_after_play(

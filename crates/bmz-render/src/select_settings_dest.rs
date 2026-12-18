@@ -141,6 +141,8 @@ fn classify_destination_element(
         || document.gaugegraph.iter().any(|graph| graph.id == destination_id)
         || document.timingdistributiongraph.iter().any(|graph| graph.id == destination_id)
         || document.hiterror_visualizer.iter().any(|v| v.id == destination_id)
+        || document.arena_graph.iter().any(|v| v.id == destination_id)
+        || document.arena_list.iter().any(|v| v.id == destination_id)
         || document.timingvisualizer.iter().any(|v| v.id == destination_id)
         || document.graph.iter().any(|graph| graph.id == destination_id)
         || document.slider.iter().any(|slider| slider.id == destination_id)

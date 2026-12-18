@@ -497,3 +497,23 @@ fn macos_keyboard_backend_round_trip_preserves_opt_in() {
     let loaded: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
     assert_eq!(loaded.input.gamepad_backend, GamepadBackendKind::GameController);
 }
+
+#[test]
+fn battle_link_config_defaults_off_and_old_configs_load() {
+    let mut config = AppConfig::default();
+    assert!(!config.battle_link_enabled);
+    assert_eq!(config.battle_link_port, 39079);
+    let serialized = toml::to_string(&config).unwrap();
+    let old = serialized
+        .replace("battle_link_enabled = false\n", "")
+        .replace("battle_link_port = 39079\n", "");
+    assert_ne!(old, serialized);
+    let restored: AppConfig = toml::from_str(&old).unwrap();
+    assert!(!restored.battle_link_enabled);
+    assert_eq!(restored.battle_link_port, 39079);
+    config.battle_link_enabled = true;
+    config.battle_link_port = 40000;
+    let restored: AppConfig = toml::from_str(&toml::to_string(&config).unwrap()).unwrap();
+    assert!(restored.battle_link_enabled);
+    assert_eq!(restored.battle_link_port, 40000);
+}

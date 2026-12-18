@@ -147,3 +147,146 @@ fn lua_font_fallback_forms_and_unicode_strings_reach_the_document() {
         }
     }
 }
+
+/// docs/battle-arena.md 4.1: `arenaGraph` is declared the same way in Lua and in JSON, with the
+/// documented defaults for the omitted items.
+#[test]
+fn lua_and_json_arena_graph_decode_with_the_documented_items_and_defaults() {
+    let root = TestDir::created("bmz-lua-arena-graph");
+    let path = root.join("skin.luaskin");
+    fs::write(
+        &path,
+        r#"local skin = {type=0, w=1920, h=1080}
+        skin.arenaGraph = {
+          { id = "arena-graph", labelSrc = 12, labelX = 1, labelY = 2, labelW = 64, labelH = 24,
+            gap = 6, nameH = 30, nameFont = 3, scoreH = 20 },
+          { id = "bare" },
+        }
+        skin.arenaList = {
+          { id = "arena-list", layout = "flow", nameFont = 3, columns = 2, score = true, rank = true,
+            maxTextH = 20 },
+          { id = "bare-list" },
+        }
+        skin.destination = {
+          { id = "arena-graph", op = { 20400 }, dst = { { x = 1300, y = 250, w = 267, h = 561 } } },
+        }
+        return skin"#,
+    )
+    .unwrap();
+    let loaded = load_lua_skin(&path, SkinKind::Play, &BTreeMap::new(), &BTreeMap::new()).unwrap();
+    let json = serde_json::json!({
+        "arenaGraph": [
+            {"id": "arena-graph", "labelSrc": 12, "labelX": 1, "labelY": 2, "labelW": 64,
+             "labelH": 24, "gap": 6, "nameH": 30, "nameFont": 3, "scoreH": 20},
+            {"id": "bare"}
+        ],
+        "arenaList": [
+            {"id": "arena-list", "layout": "flow", "nameFont": 3, "columns": 2, "score": true,
+             "rank": true, "maxTextH": 20},
+            {"id": "bare-list"}
+        ]
+    });
+    let from_json: SkinDocument = serde_json::from_value(json).unwrap();
+    for document in [&loaded.document, &from_json] {
+        let [graph, bare] = &document.arena_graph[..] else {
+            panic!("two arena graphs, got {}", document.arena_graph.len());
+        };
+        assert_eq!(graph.id, "arena-graph");
+        assert_eq!(graph.label_src, "12");
+        assert_eq!((graph.label_x, graph.label_y, graph.label_w, graph.label_h), (1, 2, 64, 24));
+        assert_eq!((graph.gap, graph.name_h, graph.score_h), (6, 30, 20));
+        assert_eq!(graph.name_font, "3");
+        assert_eq!(bare.label_src, "");
+        assert_eq!((bare.gap, bare.name_h, bare.score_h), (4, 28, 24), "documented defaults");
+        assert_eq!(bare.name_font, "");
+        let [list, bare] = &document.arena_list[..] else {
+            panic!("two arena lists, got {}", document.arena_list.len());
+        };
+        assert_eq!(list.id, "arena-list");
+        assert_eq!((list.name_font.as_str(), list.columns, list.max_text_h), ("3", 2, 20));
+        assert!(list.score && list.rank);
+        assert_eq!((list.layout.as_str(), bare.layout.as_str()), ("flow", "rows"));
+        assert_eq!((bare.columns, bare.score, bare.rank, bare.max_text_h), (1, false, false, 28));
+        assert_eq!(bare.name_font, "");
+    }
+    let destinations = loaded.document.all_destinations(&[20_400]);
+    assert!(destinations.iter().any(|destination| destination.id == "arena-graph"));
+}
+
+/// docs/battle-arena.md 4.4 and A16b (skin side): `arenaList.scoreFont` is read from Lua and from
+/// JSON as written next to `nameFont`, and an omitted one is empty (the bundled font).
+#[test]
+fn a16b_lua_and_json_arena_list_score_font_is_read_and_omitted_is_empty() {
+    let root = TestDir::created("bmz-lua-arena-list-score-font");
+    let path = root.join("skin.luaskin");
+    fs::write(
+        &path,
+        r#"local skin = {type=0, w=1920, h=1080}
+        skin.arenaList = {
+          { id = "scored", nameFont = 3, scoreFont = 4, score = true, rank = true },
+          { id = "bare", nameFont = 3, score = true },
+        }
+        skin.destination = {
+          { id = "scored", op = { 20400 }, dst = { { x = 1300, y = 250, w = 267, h = 561 } } },
+        }
+        return skin"#,
+    )
+    .unwrap();
+    let loaded = load_lua_skin(&path, SkinKind::Play, &BTreeMap::new(), &BTreeMap::new()).unwrap();
+    let json = serde_json::json!({
+        "arenaList": [
+            {"id": "scored", "nameFont": 3, "scoreFont": 4, "score": true, "rank": true},
+            {"id": "bare", "nameFont": 3, "score": true}
+        ]
+    });
+    let from_json: SkinDocument = serde_json::from_value(json).unwrap();
+    for document in [&loaded.document, &from_json] {
+        let [scored, bare] = &document.arena_list[..] else {
+            panic!("two arena lists, got {}", document.arena_list.len());
+        };
+        assert_eq!(scored.score_font, "4", "scoreFont is read as written");
+        assert_eq!(scored.name_font, "3", "nameFont is not changed by scoreFont");
+        assert!(scored.score && scored.rank);
+        assert_eq!(bare.score_font, "", "omitted scoreFont is empty");
+        assert_eq!(bare.name_font, "3");
+    }
+}
+
+/// docs/battle-arena.md A5b (skin side): `labelPos` is read from Lua and from JSON as written, an
+/// omitted one is empty (the renderer treats it as "above"), and an unknown value is kept as is.
+#[test]
+fn a5b_lua_and_json_arena_graph_label_pos_is_read_and_omitted_is_empty() {
+    let root = TestDir::created("bmz-lua-arena-label-pos");
+    let path = root.join("skin.luaskin");
+    fs::write(
+        &path,
+        r#"local skin = {type=0, w=1920, h=1080}
+        skin.arenaGraph = {
+          { id = "inside", labelPos = "inside" },
+          { id = "bare" },
+          { id = "middle", labelPos = "middle" },
+        }
+        skin.destination = {
+          { id = "inside", op = { 20400 }, dst = { { x = 1300, y = 250, w = 267, h = 561 } } },
+        }
+        return skin"#,
+    )
+    .unwrap();
+    let loaded = load_lua_skin(&path, SkinKind::Play, &BTreeMap::new(), &BTreeMap::new()).unwrap();
+    let json = serde_json::json!({
+        "arenaGraph": [
+            {"id": "inside", "labelPos": "inside"},
+            {"id": "bare"},
+            {"id": "middle", "labelPos": "middle"}
+        ]
+    });
+    let from_json: SkinDocument = serde_json::from_value(json).unwrap();
+    for document in [&loaded.document, &from_json] {
+        let [inside, bare, middle] = &document.arena_graph[..] else {
+            panic!("three arena graphs, got {}", document.arena_graph.len());
+        };
+        assert_eq!(inside.label_pos, "inside");
+        assert_eq!(bare.label_pos, "", "omitted is empty");
+        assert_eq!(middle.label_pos, "middle", "the renderer treats unknown values as above");
+    }
+}

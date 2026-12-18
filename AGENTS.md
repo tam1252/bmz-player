@@ -210,3 +210,19 @@ Footerの例: `Co-Authored-By: Codex GPT-6.1 Sol <noreply@openai.com>`、
   shellで作成する場合、Windows / PowerShell 7では、例として `Set-Content -Encoding utf8NoBOM .local/commit-message.txt` を使えます。
 - commit後は `git show -s --format=fuller HEAD` で本文とFooterを確認し、literalな `\n` が混入していれば、
   正しいメッセージファイルを使って直ちに `git commit --amend -F <file>` で修正します。
+
+## 7. エージェントの役割分担
+
+実装を伴う依頼では、モデルごとに担当を分けます。ユーザーが別の分担を指定した場合は、その指定に従います。
+
+| 担当 | モデル | 内容 |
+|---|---|---|
+| 仕様 | Claude Fable | 調査して仕様書を書く。実装とテストの結果を自分で確認してから報告する |
+| 実装 | Claude Sonnet | 仕様書に沿って実装し、fmt / check / Clippy を通す |
+| テスト | Claude Haiku | 仕様書の受け入れ条件に沿ってテストを追加・実行し、結果を報告する |
+
+- 仕様書は `docs/` に置き、実装とテストの担当には仕様書のパスを渡します。口頭の要約だけで依頼しません。
+- 実装中に仕様の不足や矛盾が見つかった場合は、実装側で埋めずに仕様の担当へ戻し、仕様書を先に直します。
+- テストの担当は、テストを通すために実装や仕様を書き換えません。失敗は再現手順と一緒に報告します。
+- UIを作る場合は、デザイン用のスキル（frontend-design 等）で配色・書体・レイアウトの方針を先に決め、仕様書に書きます。
+- コミットのFooterには、その変更を実際に書いたモデルを記載します。

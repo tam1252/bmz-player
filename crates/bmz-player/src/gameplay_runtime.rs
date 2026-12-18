@@ -286,6 +286,11 @@ impl GameplayClient {
         Some(frame)
     }
 
+    /// The opponent's final values the gameplay thread captured for the Result so far.
+    pub fn result_battle_opponent(&self) -> Option<bmz_render::snapshot::OpponentRenderSnapshot> {
+        self.result.as_ref().and_then(|result| result.snapshot.battle_opponent().cloned())
+    }
+
     pub fn poll(&mut self) -> Option<FrameOutput<RenderSnapshot>> {
         let worker = self.worker.as_ref()?;
         worker.snapshot_requested.store(true, Ordering::Release);
@@ -526,6 +531,19 @@ fn run(
                 result = Some(Arc::new(RuntimeResult { play_duration_ms, ..(**settled).clone() }));
             }
             terminal_result = true;
+        }
+        // A remote opponent keeps sending until the Result is entered: refresh its final
+        // values captured for the Result (docs/battle.md 13.5).
+        if runtime.session.has_remote_opponent()
+            && let Some(settled) = &result
+        {
+            let latest =
+                crate::screens::play_snapshot::final_opponent_render_snapshot(&runtime.session);
+            if latest.as_ref() != settled.snapshot.battle_opponent() {
+                let mut refreshed = (**settled).clone();
+                refreshed.snapshot.set_battle_opponent(latest);
+                result = Some(Arc::new(refreshed));
+            }
         }
         for event in frame.skin_events.drain(..) {
             if history.len() == PRESENTATION_HISTORY_CAPACITY {

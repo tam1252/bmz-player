@@ -180,6 +180,93 @@ pub struct SkinHitErrorVisualizerDef {
     pub draw_decay: i32,
 }
 
+/// BMZ extension: the per-player score bars of an arena (docs/battle-arena.md 4.1).
+/// The skin only places a frame; the bars, rank labels, EX scores and names are drawn by BMZ.
+/// Nothing is drawn outside an arena.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SkinArenaGraphDef {
+    #[serde(default, deserialize_with = "deserialize_skin_id")]
+    pub id: String,
+    /// Source image of the rank labels (`1st`..`8th` stacked vertically, top to bottom).
+    /// Empty draws the labels as text with the bundled font.
+    #[serde(default, rename = "labelSrc", deserialize_with = "deserialize_skin_id")]
+    pub label_src: String,
+    #[serde(default, rename = "labelX")]
+    pub label_x: i32,
+    #[serde(default, rename = "labelY")]
+    pub label_y: i32,
+    #[serde(default, rename = "labelW")]
+    pub label_w: i32,
+    #[serde(default, rename = "labelH")]
+    pub label_h: i32,
+    /// Position of the rank label: `"above"` (right above the bar tip, default) or `"inside"`
+    /// (inside the bar, top edge at the tip). Any other value behaves as `"above"`.
+    #[serde(default, rename = "labelPos")]
+    pub label_pos: String,
+    /// Space between two bars in px.
+    #[serde(default = "default_arena_graph_gap")]
+    pub gap: i32,
+    /// Height in px of the name band. 0 draws no names.
+    #[serde(default = "default_arena_graph_name_h", rename = "nameH")]
+    pub name_h: i32,
+    /// Skin font id of the names. Empty uses the bundled font.
+    #[serde(default, rename = "nameFont", deserialize_with = "deserialize_skin_id")]
+    pub name_font: String,
+    /// Height in px of the EX score band. 0 draws no scores.
+    #[serde(default = "default_arena_graph_score_h", rename = "scoreH")]
+    pub score_h: i32,
+}
+
+/// BMZ extension: the names of an arena listed vertically (docs/battle-arena.md 4.4). The skin
+/// only places a frame; the rows follow the bars of `arenaGraph` (same order, colours).
+/// Nothing is drawn outside an arena.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SkinArenaListDef {
+    #[serde(default, deserialize_with = "deserialize_skin_id")]
+    pub id: String,
+    /// Skin font id of the names. Empty uses the bundled font.
+    #[serde(default, rename = "nameFont", deserialize_with = "deserialize_skin_id")]
+    pub name_font: String,
+    /// Skin font id of the EX score and the rank. Empty uses the bundled font.
+    #[serde(default, rename = "scoreFont", deserialize_with = "deserialize_skin_id")]
+    pub score_font: String,
+    /// `"rows"` (one player per line) or `"flow"` (names written one after another, wrapping at
+    /// the right edge). Anything but `"flow"` is `"rows"`.
+    #[serde(default = "default_arena_list_layout")]
+    pub layout: String,
+    /// Number of columns of `"rows"`, 1 or 2.
+    #[serde(default = "default_arena_list_columns")]
+    pub columns: i32,
+    /// Show the EX score after the name.
+    #[serde(default, deserialize_with = "deserialize_skin_bool_or_string")]
+    pub score: bool,
+    /// Show the rank (`1st`..) before the name.
+    #[serde(default, deserialize_with = "deserialize_skin_bool_or_string")]
+    pub rank: bool,
+    /// Upper bound of the text height in px.
+    #[serde(default = "default_arena_list_max_text_h", rename = "maxTextH")]
+    pub max_text_h: i32,
+}
+
+pub(crate) fn default_arena_list_layout() -> String {
+    "rows".to_string()
+}
+pub(crate) fn default_arena_list_columns() -> i32 {
+    1
+}
+pub(crate) fn default_arena_list_max_text_h() -> i32 {
+    28
+}
+pub(crate) fn default_arena_graph_gap() -> i32 {
+    4
+}
+pub(crate) fn default_arena_graph_name_h() -> i32 {
+    28
+}
+pub(crate) fn default_arena_graph_score_h() -> i32 {
+    24
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SkinTimingVisualizerDef {
     #[serde(default, deserialize_with = "deserialize_skin_id")]

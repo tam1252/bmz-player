@@ -305,6 +305,46 @@ pub const SKIN_OPTION_BMZ_CHART_MISS_TEXT_ACTIVE: i32 = 20_104;
 /// Elapsed ms since the miss message display (re)started. OFF while inactive.
 pub const SKIN_TIMER_BMZ_CHART_MISS_TEXT: i32 = 20_105;
 
+/// BMZ extension: the arena (3 or more players; docs/battle-arena.md 4.2), readable on Play and
+/// Result. `20400..=20499` is reserved for it; numbers are `None` and options false outside an
+/// arena.
+pub const SKIN_OPTION_BMZ_ARENA: i32 = 20_400;
+/// Number of players of the arena (3..=8).
+pub const SKIN_REF_BMZ_ARENA_PLAYER_COUNT: i32 = 20_401;
+/// Own rank (1..=8): the running rank on Play, the result rank on Result.
+pub const SKIN_REF_BMZ_ARENA_SELF_RANK: i32 = 20_402;
+/// Own seat (1..=8).
+pub const SKIN_REF_BMZ_ARENA_SELF_SEAT: i32 = 20_403;
+/// Own rank is first (a tie for first included).
+pub const SKIN_OPTION_BMZ_ARENA_SELF_FIRST: i32 = 20_404;
+/// Every result of the arena is settled (Result only; false on Play).
+pub const SKIN_OPTION_BMZ_ARENA_RESULT_FINAL: i32 = 20_405;
+
+/// BMZ extension: values of the battle opponent (docs/battle.md 13.5), readable on Play and
+/// Result. `20300..=20399` is reserved for them; numbers are `None` and options false without
+/// an opponent.
+pub const SKIN_OPTION_BMZ_OPPONENT_PRESENT: i32 = 20_300;
+/// Mirrors the Result FAST total (`ref=423`).
+pub const SKIN_REF_BMZ_OPPONENT_FAST: i32 = 20_301;
+/// Mirrors the Result SLOW total (`ref=424`).
+pub const SKIN_REF_BMZ_OPPONENT_SLOW: i32 = 20_302;
+/// Mirrors TIMING AVG (`ref=374`, integer part) and its fraction (`ref=375`).
+pub const SKIN_REF_BMZ_OPPONENT_TIMING_AVG: i32 = 20_303;
+pub const SKIN_REF_BMZ_OPPONENT_TIMING_AVG_FRACTION: i32 = 20_304;
+/// Mirrors TIMING STDDEV (`ref=376`, integer part) and its fraction (`ref=377`).
+pub const SKIN_REF_BMZ_OPPONENT_TIMING_STDDEV: i32 = 20_305;
+pub const SKIN_REF_BMZ_OPPONENT_TIMING_STDDEV_FRACTION: i32 = 20_306;
+/// Mirrors COMBO BREAK (`ref=425` on Result).
+pub const SKIN_REF_BMZ_OPPONENT_COMBO_BREAK: i32 = 20_307;
+pub const SKIN_REF_BMZ_OPPONENT_EMPTY_POOR: i32 = 20_308;
+/// Mirrors the clear lamp (`ref=370`): 0 NoPlay .. 10 Max.
+pub const SKIN_REF_BMZ_OPPONENT_CLEAR_LAMP: i32 = 20_309;
+/// Mirrors the gauge type bridge (`ref=44`): 0 ASSIST EASY .. 8 EX HARD CLASS.
+pub const SKIN_REF_BMZ_OPPONENT_GAUGE_TYPE: i32 = 20_310;
+/// Mirrors the gauge value (`ref=107`, integer part).
+pub const SKIN_REF_BMZ_OPPONENT_GAUGE_VALUE: i32 = 20_311;
+pub const SKIN_OPTION_BMZ_OPPONENT_ALL_NOTES_PROCESSED: i32 = 20_312;
+
 pub fn detail_options_numeric_event(id: i32) -> Option<(usize, i32)> {
     (SKIN_EVENT_DETAIL_OPTIONS_NUMERIC_BASE..=SKIN_EVENT_DETAIL_OPTIONS_NUMERIC_LAST)
         .contains(&id)

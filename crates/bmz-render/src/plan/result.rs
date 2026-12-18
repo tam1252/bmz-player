@@ -268,8 +268,30 @@ pub(super) fn build_result_skin_draw_state(
         select_clear_index: snapshot.clear_type as i64,
         select_course_levels: snapshot.course_levels,
         lr2_opponent: snapshot.battle_opponent.clone(),
+        arena: snapshot.arena.clone(),
         opponent_gauge: snapshot.battle_opponent.as_ref().map(|opponent| opponent.gauge),
         opponent_gauge_type: snapshot.battle_opponent.as_ref().map(|opponent| opponent.gauge_type),
+        // RIVAL refs (271 / 275 / 276 / 280-289) read the battle opponent, as on the play state.
+        rival_ex_score: snapshot
+            .battle_opponent
+            .as_ref()
+            .map(|opponent| i64::from(opponent.ex_score)),
+        rival_max_combo: snapshot
+            .battle_opponent
+            .as_ref()
+            .map(|opponent| i64::from(opponent.max_combo)),
+        rival_bp: snapshot.battle_opponent.as_ref().map(|opponent| {
+            i64::from(opponent.judge_counts.bad.saturating_add(opponent.judge_counts.poor))
+        }),
+        rival_judge_counts: snapshot.battle_opponent.as_ref().map(|opponent| {
+            [
+                opponent.judge_counts.pgreat,
+                opponent.judge_counts.great,
+                opponent.judge_counts.good,
+                opponent.judge_counts.bad,
+                opponent.judge_counts.poor,
+            ]
+        }),
         result_failed: Some(snapshot.result_failed),
         last_played_at: snapshot.last_played_at,
         autoplay: snapshot.autoplay,

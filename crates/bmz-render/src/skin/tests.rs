@@ -92,6 +92,10 @@ impl SkinLuaDrawRuntime for AlternatingLuaDrawRuntime {
     }
 }
 
+#[path = "tests/arena_graph.rs"]
+mod arena_graph;
+#[path = "tests/battle_link.rs"]
+mod battle_link;
 #[path = "tests/clip_animation.rs"]
 mod clip_animation;
 #[path = "tests/core.rs"]
@@ -104,6 +108,8 @@ mod graphs;
 mod graphs_more;
 #[path = "tests/hit_error.rs"]
 mod hit_error;
+#[path = "tests/opponent_refs_acceptance.rs"]
+mod opponent_refs_acceptance;
 #[path = "tests/play.rs"]
 mod play;
 #[path = "tests/property_names.rs"]

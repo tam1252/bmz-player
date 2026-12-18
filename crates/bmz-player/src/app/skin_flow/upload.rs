@@ -141,6 +141,12 @@ impl WinitApp {
             .and_then(|document| document.result_panel_default)
             .filter(|panel| (0..=2).contains(panel))
             .unwrap_or(0);
+        // The arena Result opens on the IR panel, which shows the match (docs/battle-arena.md 5.2).
+        if self.integrations.battle_link.arena().is_some()
+            && self.renderer.result_skin_document().is_some_and(result_panel_supported)
+        {
+            self.result.result_panel = 1;
+        }
         self.clear_result_ir_scroll_input();
         self.skin.skin_pipeline.lr2_assets.previous_scene = Some(SkinKind::Result);
         self.prewarm_select_skin_for_result_exit();
@@ -364,7 +370,7 @@ impl WinitApp {
             self.current_result_autoplay(),
             key_mode,
             number_values,
-            &self.boot.profile_config.display_name,
+            self.skin_player_name(),
         );
         if let Some(summary) = summary {
             let raw_clear_type = self

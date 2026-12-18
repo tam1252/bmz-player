@@ -160,6 +160,16 @@ pub fn advance_session_frame(
         // 途中落ち・手動中断・明示的な退出は、その停止境界で確定する。
         session.scoring_closed_at = Some(times.audio_now);
     }
+    // The player's own play is over: show everything the remote opponent has sent so far,
+    // whatever its time, so the Result's opponent values are final (docs/battle.md 13.2).
+    // Whatever arrives until the Result is entered is applied at once as well (13.5).
+    if session.scoring_closed_at.is_some()
+        && session.opponent.remote.as_ref().is_some_and(|remote| {
+            !remote.end_flushed || remote.pending_len() > 0 || remote.pending_gauge_len() > 0
+        })
+    {
+        session.flush_remote_opponent();
+    }
     update_gauge_max_timer(session, times.audio_now);
     if matches!(session.state, PlayState::Failed | PlayState::Finished) {
         let end = session.scoring_closed_at.unwrap_or(times.audio_now);
@@ -523,6 +533,10 @@ fn advance_battle_opponent(
     primary_cutoff: Option<TimeUs>,
 ) {
     let Some(opponent) = &session.opponent.independent else { return };
+    if session.opponent.remote.is_some() {
+        advance_remote_opponent(session, audio_now);
+        return;
+    }
     if opponent_hold_failed(opponent) {
         return;
     }
@@ -579,6 +593,108 @@ fn score_battle_opponent_through(
     {
         advance_battle_opponent_at(session, step.until, step.input_limit);
     }
+}
+
+/// Applies the remote opponent's received judgements up to `now`, oldest first.
+/// There is no local miss detection and no input: a note whose judgement never
+/// arrives simply scrolls out of view.
+fn advance_remote_opponent(session: &mut GameSession, now: TimeUs) {
+    apply_remote_opponent(session, now, now);
+}
+
+/// Applies the remote opponent's judgements and gauge samples with `time_us <= limit`;
+/// `now` is the chart time they are shown at. `limit == i64::MAX` applies everything.
+pub(super) fn apply_remote_opponent(session: &mut GameSession, limit: TimeUs, now: TimeUs) {
+    let Some(remote) = session.opponent.remote.as_mut() else { return };
+    let mut due = Vec::new();
+    while let Some(event) = remote.pop_due(limit) {
+        due.push(event);
+    }
+    let gauge_samples = remote.take_due_gauge_samples(limit.0);
+    let Some(opponent) = session.opponent.independent.as_mut() else { return };
+    if !gauge_samples.is_empty() {
+        remote.adopt_gauge_samples(&opponent.gauge, &gauge_samples, now);
+    }
+    let publish_display_judgements = opponent.publish_display_judgements;
+    let mut display_judgements = Vec::new();
+    for event in due {
+        let Some(judgement) = remote_opponent_judgement(opponent, &event, now) else {
+            continue;
+        };
+        if judgement.note_id.is_some() {
+            remote.record_timing(judgement.delta);
+        }
+        if let Some(note_id) = judgement.note_id {
+            opponent.judge.mark_note_judged(note_id, judgement.judge);
+        }
+        let outcome = JudgeOutcome { events: vec![judgement], ..JudgeOutcome::default() };
+        display_judgements.extend(apply_battle_opponent_outcome(opponent, outcome));
+    }
+    update_battle_opponent_skin_timers(opponent, &display_judgements, now);
+    if !publish_display_judgements {
+        return;
+    }
+    for display in &mut display_judgements {
+        display.judgement.lane = second_player_lane(display.judgement.lane);
+        display.judgement.affects_score = false;
+        push_skin_runtime_event(
+            session,
+            SkinRuntimeEventKind::Judgement(display.judgement.clone()),
+        );
+    }
+    session
+        .recent_judgements
+        .extend(display_judgements.iter().map(|display| display.judgement.clone()));
+    session.recent_display_judgements.extend(display_judgements);
+}
+
+/// Converts a received event, or `None` for a lane outside the opponent's key mode,
+/// an unknown judge/side code, or a note id the opponent's chart does not have.
+/// The event is shown when it is applied, so a late event is still visible.
+fn remote_opponent_judgement(
+    opponent: &BattleOpponentSession,
+    event: &RemoteOpponentEvent,
+    now: TimeUs,
+) -> Option<JudgementEvent> {
+    let lane = *Lane::ALL.get(usize::from(event.lane))?;
+    if !opponent.key_mode.active_lanes().contains(&lane) {
+        return None;
+    }
+    let judge = match event.judge {
+        0 => Judge::PGreat,
+        1 => Judge::Great,
+        2 => Judge::Good,
+        3 => Judge::Bad,
+        4 => Judge::Poor,
+        5 => Judge::EmptyPoor,
+        _ => return None,
+    };
+    let (side, delta) = match event.side {
+        0 => (TimingSide::Fast, 0),
+        1 => (TimingSide::Fast, event.delta_us),
+        2 => (TimingSide::Slow, event.delta_us),
+        _ => return None,
+    };
+    let empty = judge == Judge::EmptyPoor;
+    let note_id = match event.note_id {
+        _ if empty => None,
+        Some(id) => {
+            let id = NoteId(id);
+            opponent.judge.note_by_id(&opponent.chart, id)?;
+            Some(id)
+        }
+        None => return None,
+    };
+    Some(JudgementEvent {
+        note_id,
+        lane,
+        judge,
+        side,
+        delta: TimeUs(delta),
+        time: now,
+        affects_score: true,
+        advances_score: event.advances && !empty,
+    })
 }
 
 /// Preserve the fixed scoring cadence while a judgement/hold is pending, but
@@ -1102,11 +1218,10 @@ pub fn natural_result_settled(session: &GameSession, audio_now: TimeUs) -> bool 
             && (delay == 0 || session.conditional.processed_time.is_some_and(|at| at.0 > deadline))
     };
     primary_settled
-        && session
-            .opponent
-            .independent
-            .as_ref()
-            .is_none_or(|opponent| battle_opponent_result_settled(opponent, audio_now))
+        && session.opponent.independent.as_ref().is_none_or(|opponent| {
+            // A remote opponent never gates the primary result.
+            session.opponent.remote.is_some() || battle_opponent_result_settled(opponent, audio_now)
+        })
 }
 
 impl GameSession {

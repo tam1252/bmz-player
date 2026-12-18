@@ -61,6 +61,8 @@ pub struct StorePlayResultRequest {
     /// LR2 FREQ semitones the play ran at; 0 is not written to the replay.
     pub freq_semitones: i8,
     pub arrange_pattern: Option<Vec<u8>>,
+    /// The key lanes were mirrored after the arrangement; the replay records it.
+    pub side_mirror: bool,
     /// false の場合は beatoraja の `updateScore=false` と同様に、
     /// クリアランプ・回数・profile 全体統計だけを更新する。
     pub update_score: bool,
@@ -155,7 +157,8 @@ pub fn store_play_result(
                 result.gauge_type,
                 request.h_random_threshold_ms,
             )
-            .with_freq_semitones(request.freq_semitones);
+            .with_freq_semitones(request.freq_semitones)
+            .with_side_mirror(request.side_mirror);
             replay.lr2_seed = request.lr2_seed;
             replay.judge_algorithm = Some(request.judge_algorithm);
             match save_play_history_replay(profile_paths, &replay, result.chart_sha256) {

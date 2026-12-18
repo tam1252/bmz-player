@@ -33,6 +33,22 @@ pub struct AppConfig {
     pub discord: DiscordConfig,
     #[serde(default)]
     pub oraja_helper_enabled: bool,
+    /// 対戦ツール(bms-battle)連携。詳細は docs/battle.md。
+    #[serde(default)]
+    pub battle_link_enabled: bool,
+    #[serde(default = "default_battle_link_port")]
+    pub battle_link_port: u16,
+    /// 対戦中、相手のプレイを2P側に表示する。docs/battle.md 11節。
+    #[serde(default = "default_battle_link_opponent_side")]
+    pub battle_link_opponent_side: bool,
+}
+
+fn default_battle_link_opponent_side() -> bool {
+    true
+}
+
+fn default_battle_link_port() -> u16 {
+    bms_battle_proto::DEFAULT_LINK_PORT
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -868,6 +884,9 @@ impl Default for AppConfig {
             updates: UpdatesConfig::default(),
             discord: DiscordConfig::default(),
             oraja_helper_enabled: false,
+            battle_link_enabled: false,
+            battle_link_port: default_battle_link_port(),
+            battle_link_opponent_side: default_battle_link_opponent_side(),
         }
     }
 }

@@ -278,7 +278,8 @@ impl WinitApp {
                         .as_ref()
                         .map(|course| course.course_titles.clone())
                         .unwrap_or_default(),
-                    battle_opponent: summary.battle_opponent.clone(),
+                    battle_opponent: summary.battle_opponent.as_deref().cloned(),
+                    arena: None,
                     course_levels: self
                         .result
                         .finished_course
@@ -317,6 +318,7 @@ impl WinitApp {
         );
         apply_skin_logical_input_to_scene(&mut scene, skin_input);
         self.apply_operating_time_to_scene(&mut scene);
+        self.apply_battle_link_arena_to_scene(&mut scene);
         self.apply_skin_runtime_info_to_scene(&mut scene);
         let overlay = self.build_overlay_snapshot();
         self.apply_overlay_to_scene(&mut scene, overlay);
@@ -359,11 +361,12 @@ impl WinitApp {
     }
 
     pub(super) fn apply_skin_runtime_info_to_scene(&self, scene: &mut AppSceneSnapshot) {
-        apply_skin_runtime_info_to_scene(
-            scene,
-            &self.boot.profile_config.display_name,
-            self.frame.current_fps(),
-        );
+        // 対戦中の名前（docs/battle.md 15）は、PlayとResultのスキンへ渡す名前だけを切り替える。
+        let player_name = match scene {
+            AppSceneSnapshot::Play(_) | AppSceneSnapshot::Result(_) => self.skin_player_name(),
+            _ => &self.boot.profile_config.display_name,
+        };
+        apply_skin_runtime_info_to_scene(scene, player_name, self.frame.current_fps());
     }
 
     pub(super) fn build_overlay_snapshot(&self) -> OverlaySnapshot {
